@@ -65,3 +65,24 @@ test('summary uses only what was entered', () => {
   const b = blank(); b.job.title = 'IT Technician'; b.edu = [{ course: 'Matric / Grade 12', school: 'Hill High', start: '', end: '2024', notes: '' }];
   assert.match(summarise(b, []), /^Job seeker who has completed Matric \/ Grade 12 at Hill High\. Looking for a role as an IT technician/);
 });
+
+test('job titles get the right suggestions', async () => {
+  const { skillsFor } = await import('../js/ideas.js');
+  for (const [title, skill] of [['Security Officer', 'Access control'], ['Office Administrator', 'Data entry'], ['Forklift Driver', 'Forklift'], ['Truck Driver', 'Route planning'], ['Workshop Mechanic', 'Maintenance'], ['Shop Assistant', 'Point of sale'], ['Storeman', 'Stock control'], ['Nurse', 'Patient care'], ['Teacher', 'Lesson planning'], ['IT Technician', 'Maintenance']])
+    assert.ok(skillsFor(title).slice(0, 8).includes(skill), `${title} should suggest ${skill}, got ${skillsFor(title).slice(0, 4)}`);
+});
+test('our own suggestions pass our own checks', async () => {
+  const { ACTIVITY, dutiesFor, inTense } = await import('../js/ideas.js');
+  for (const t of ['Cashier', 'Waiter', 'Chef', 'Call Centre Agent', 'Receptionist', 'Driver', 'Warehouse Picker', 'Security Guard', 'Cleaner', 'Nanny', 'Caregiver', 'Builder', 'Graphic Designer', 'Web Developer', 'Marketing Assistant', 'Sales Rep', 'Supervisor', 'Zookeeper'])
+    for (const d of [...dutiesFor(t), ...ACTIVITY]) for (const now of [true, false]) assert.equal(bulletNote(inTense(d, now)), '', `${t}: ${inTense(d, now)}`);
+});
+test('a job that ends before it starts is noticed', () => {
+  const cv = sample(); cv.work[1].start = 'May 2023'; cv.work[1].end = 'Sep 2021';
+  assert.ok(formatChecks(cv, 1).some(c => !c.ok && /ends before/.test(c.text)));
+  assert.ok(!formatChecks(sample(), 1).some(c => /ends before/.test(c.text)));
+});
+test('summary grammar', async () => {
+  const { summarise } = await import('../js/summary.js'), cv = blank(), S = t => { cv.job.title = t; return summarise(cv); };
+  assert.match(S('HR Assistant'), /as an HR/); assert.match(S('UX Designer'), /as a UX/); assert.match(S('Electrician'), /as an electrician/); assert.match(S('Cashier'), /as a cashier/);
+  cv.edu = [{ course: 'Diploma in Marketing', school: 'DUT', start: '', end: '2024', notes: '' }]; assert.match(summarise(cv), /completed a diploma in Marketing at DUT/);
+});

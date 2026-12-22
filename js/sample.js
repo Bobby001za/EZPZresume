@@ -49,6 +49,6 @@ What we offer:
   ],
   projects: [],
   edu: [{ course: 'BTEC Level 3 in Business', school: 'Leeds City College', start: '2019', end: '2021', notes: 'Grade: Distinction' }],
-  certs: 'Level 2 Food Hygiene and Safety (2021)', langs: 'English (native), French (basic)',
+  certs: 'Level 2 Food Hygiene and Safety (2021)', langs: 'English, French',
   opts: { paper: 'A4', pages: 2 },
 });

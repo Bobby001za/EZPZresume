@@ -9,7 +9,8 @@
 <meta property="og:type" content="website"><meta property="og:url" content="https://bobby001za.github.io/EZPZresume/">
 <meta property="og:title" content="EZPZresume: make a job-ready CV for free"><meta property="og:description" content="One easy question at a time. No account needed.">
 <meta property="og:image" content="https://bobby001za.github.io/EZPZresume/preview.jpg"><meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#07060D"><meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#07060D">
+<script src="js/theme.js"></script>
 <link rel="icon" href="favicon.svg">
 <link rel="preload" href="fonts/unbounded-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/style.css">
@@ -17,7 +18,8 @@
 <body class="at-home">
 <canvas id="bg" aria-hidden="true"></canvas>
 <div id="home">
-  <header class="bar glass"><a class="brand" href="#"><i></i>EZPZresume</a><nav aria-label="Main"><a href="#how">How it works</a><a href="#privacy">Privacy</a></nav><a class="pill solid sm" href="#you">Start</a></header>
+  <header class="bar glass"><a class="brand" href="#"><i></i>EZPZresume</a><nav aria-label="Main"><a href="#how">How it works</a><a href="#privacy">Privacy</a></nav><button class="pill ghost sm mode" data-act="theme" aria-label="Switch to light mode"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4.500"/><path d="M12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M4.900 4.900l1.800 1.800M17.300 17.300l1.800 1.800M4.900 19.100l1.800-1.800M17.300 6.700l1.800-1.800"/></g><path class="moon" d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/></svg></button><a class="pill solid sm" href="#you">Start</a></header>
+  <main>
   <section class="hero wrap"><div>
     <h1>Your CV,<br><span class="liquid">made easy</span></h1>
     <p class="lede">Answer a few simple questions and download a CV that job sites can read. It's free, and you don't need an account.</p>
@@ -30,12 +32,13 @@
   </div></section>
   <section class="wrap" id="privacy"><div class="glass priv"><div><h2>Your details stay with you</h2><p>There's no account and no database. Your CV is saved in this browser only. The optional AI helper runs on your own device too: your browser downloads it from Hugging Face and GitHub, and your CV isn't sent to them.</p><p>Using a shared computer? Clear your details when you finish.</p></div><button class="pill ghost" data-act="wipe">Clear my details</button></div>
   <p class="fine">Many employers use software called an applicant tracking system (ATS) to sort CVs. A simple layout and the right words help it read yours, but no tool can promise an interview.</p></section>
+  </main>
   <footer class="wrap"><span>Made by <a href="https://bobby001za.github.io/">Bobby Yang</a></span><span>Uses pdfmake, PDF.js, WebLLM and Qwen2.5</span></footer>
 </div>
 
 <div id="app" hidden>
-  <header class="top"><a class="brand" href="#" aria-label="EZPZresume, back to the front page"><i></i>EZPZresume</a><span id="where"></span><button class="pill ghost sm" id="see" data-act="see">See my CV</button></header>
-  <ol id="steps" aria-label="Steps"></ol>
+  <header class="top"><a class="brand" href="#" aria-label="EZPZresume, back to the front page"><i></i>EZPZresume</a><span id="where"></span><button class="pill ghost sm" id="see" data-act="see">See my CV</button><button class="pill ghost sm mode" data-act="theme" aria-label="Switch to light mode"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4.500"/><path d="M12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M4.900 4.900l1.800 1.800M17.300 17.300l1.800 1.800M4.900 19.100l1.800-1.800M17.300 6.700l1.800-1.800"/></g><path class="moon" d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/></svg></button></header>
+  <nav aria-label="Steps"><ol id="steps"></ol></nav>
   <div class="work"><main class="glass" id="panel"></main>
     <aside aria-label="Your CV so far"><div class="stand"><div id="slot"><div id="pages"></div></div></div><p id="pv-info" role="status">Getting your CV ready</p></aside></div>
   <div class="foot" id="foot"></div>

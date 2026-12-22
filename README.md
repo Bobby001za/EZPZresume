@@ -1,3 +1,5 @@
+[![EZPZresume: make a job-ready CV for free. Click to open the site.](banner.png)](https://bobby001za.github.io/EZPZresume/)
+
 # EZPZresume
 
 **[Open EZPZresume](https://bobby001za.github.io/EZPZresume/)**
@@ -13,6 +15,7 @@ A free resume (CV) builder that runs in your browser. Answer one easy question a
 - Compares them with your CV, using the ad's own wording
 - Checks contact details, dates, headings, length and bullet points
 - Makes a one-column PDF with real text, and shows you the text that software reads from it
+- Light and dark mode
 - Optional AI help that rewrites bullet points and drafts a summary on your own device
 
 ## Privacy
@@ -32,6 +35,8 @@ You need [Node.js](https://nodejs.org) 20 or newer. There is nothing to install 
 | --- | --- |
 | `index.html`, `css/style.css` | The page and its look |
 | `js/app.js` | The question screens |
+| `js/theme.js` | Loads the saved light or dark choice before the page is drawn |
+| `js/dates.js` | Reads dates like "Mar 2022" |
 | `js/bg.js` | The liquid background that turns into a CV as you fill it in |
 | `js/ideas.js` | Suggested duties, skills and courses. Add your own here |
 | `js/summary.js` | Writes the short summary from your answers |

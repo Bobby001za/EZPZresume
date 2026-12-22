@@ -1,5 +1,6 @@
 // Reads a job ad, compares it with the CV, and runs the format checks.
 // No DOM and no network in here, so it can be tested in Node.
+import { when } from './dates.js';
 import { SKILLS } from './skills.js';
 
 const lines = s => (s || '').split('\n').map(x => x.trim()).filter(Boolean);
@@ -156,7 +157,7 @@ export function bulletNote(b) {
   if (weak) return `Starts with "${weak[0].trim()}". Start with what you did instead, like "Managed" or "Built".`;
   if (!VERBS.has(first) && !/ed$/.test(first) && !NOW_VERB.test(first)) return 'Try starting with a doing word, like "Served", "Helped" or "Built".';
   if (b.split(/\s+/).length > 35) return 'Over 35 words. Split it into two points.';
-  if (b.split(/\s+/).length < 5) return 'Very short. Add what the result was.';
+  if (b.split(/\s+/).length < 4) return 'Very short. Add what the result was.';
   return '';
 }
 
@@ -179,6 +180,7 @@ export function formatChecks(cv, pages, unsupported = []) {
     check(jobs.every(w => w.title.trim() && w.org.trim()), 'Every job has a title and a workplace', 'One of your jobs is missing its title or workplace', 'work');
     const dates = jobs.flatMap(w => [w.start, w.now ? '2024' : w.end]);
     check(dates.every(d => DATE.test(d.trim())), 'Your job dates are filled in', 'Fill in the start and end dates of your jobs', 'work');
+    if (jobs.some(w => !w.now && when(w.start) && when(w.end) && when(w.end) < when(w.start) && /[a-z]/i.test(w.start) === /[a-z]/i.test(w.end))) check(false, '', 'One of your jobs ends before it starts. Check the dates', 'work');
     check(jobs.every(w => bulletsOf(w.bullets).length >= 2), 'Each job says what you did', 'Add at least two things you did in each job', 'work');
     const n = all.filter(b => bulletNote(b)).length;
     if (all.length) check(!n, 'Your job points are worded well', `${n} of your job points could be worded better`, 'work');

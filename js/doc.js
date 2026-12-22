@@ -1,6 +1,8 @@
 // Turns the CV into a pdfmake document: one column, real text, standard headings.
 // No tables, icons, photos, headers or footers, because those are what CV-reading software trips on.
 import { bulletsOf, compare, tidy } from './ats.js';
+import { when } from './dates.js';
+export { when };
 
 export const DENSITIES = [
   { size: 10.5, line: 1.22, margin: 50, gap: 11 },
@@ -13,12 +15,6 @@ const CAN_PRINT = /[\u0020-\u024f\u0300-\u0304\u0306-\u030c\u0323\u0370-\u03ff\u
 export const unsupported = s => [...new Set([...tidy(s)].filter(c => !CAN_PRINT.test(c)))];
 const clean = s => [...tidy(s)].filter(c => CAN_PRINT.test(c)).join('').replace(/ {2,}/g, ' ').trim();
 
-// "Mar 2022" or "2022" as a month count, or 0
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-export function when(s) {
-  const y = /\d{4}/.exec(s || ''); if (!y) return 0;
-  return +y[0] * 12 + Math.max(0, MONTHS.indexOf(s.trim().slice(0, 3).toLowerCase()));
-}
 // Newest first, whatever order they were typed in. Undated entries stay on top while being filled in.
 const newest = list => { const k = x => x.now || x.end === 'Present' ? 1e9 : when(x.end) || when(x.start) || 1e9 + 1; return [...list].sort((a, b) => k(b) - k(a) || when(b.start) - when(a.start)); };
 
@@ -58,7 +54,7 @@ export function buildDoc(cv, density = 0) {
   const edu = newest(cv.edu.filter(e => c(e.course) || c(e.school)));
   if (edu.length) {
     head('Education');
-    edu.forEach((e, i) => { entry(c(e.course) || c(e.school), c(e.course) ? c(e.school) : '', span(e.start, e.end), !i); if (c(e.notes)) content.push({ text: c(e.notes) }); });
+    edu.forEach((e, i) => { entry(c(e.course) || c(e.school), c(e.course) ? c(e.school) : '', e.end === 'Present' && !c(e.start) ? 'In progress' : span(e.start, e.end), !i); if (c(e.notes)) content.push({ text: c(e.notes) }); });
   }
   if (bulletsOf(cv.certs).length) { head('Certifications'); points(cv.certs); }
   if (c(cv.langs)) { head('Languages'); content.push({ text: c(cv.langs) }); }
