@@ -151,6 +151,8 @@ export function compare(cv) {
 const VERBS = new Set(('achieved acted adapted addressed administered advised analysed analyzed answered applied arranged assembled assessed assisted audited automated balanced booked boosted briefed budgeted built calculated cared carried cashed checked cleaned closed coached collaborated collected communicated completed composed conducted configured converted cooked coordinated created cut dealt decreased delivered demonstrated deployed designed developed devised diagnosed directed distributed documented doubled drafted drove earned edited educated enabled encouraged enforced engineered ensured established evaluated exceeded expanded filed fixed followed forecast founded gained generated greeted grew guided handled headed helped hired hosted identified implemented improved increased influenced initiated inspected installed introduced investigated kept launched led liaised listened loaded logged maintained managed marketed measured mentored met migrated modelled modeled monitored moved negotiated offered opened operated optimised optimized ordered organised organized oversaw packed participated performed persuaded picked planned prepared presented prevented priced prioritised prioritized processed produced programmed promoted proposed provided published raised ran ranked reached received reconciled recorded recruited redesigned reduced refactored repaired replaced replenished reported represented researched resolved responded restocked restructured reviewed revised saved scheduled secured selected served set shaped shipped simplified sold solved sourced staffed started streamlined strengthened studied supervised supplied supported taught tested tracked trained transformed translated treated trimmed tripled troubleshot tutored unloaded updated upgraded used volunteered welcomed won worked wrote took gave brought chose spoke caught held paid put sent swept sorted fed made won hit rose set drew welcomed greeted washed patrolled controlled watched counted captured explained looked responded replied demonstrated captained flew taught sewed grew').split(' '));
 const NOW_VERB = /^(greet|take|keep|deal|cook|follow|store|solve|record|capture|book|order|deliver|load|unload|collect|count|use|control|patrol|watch|respond|wash|iron|restock|look|repair|wear|move|build|fix|set|post|reply|track|meet|explain|demonstrate|captain|balance|pack|fill|make|organise|raise|enter|call|cut|drive|ship|speak|sort|achieve|act|administer|advise|analy[sz]e|answer|arrange|assist|audit|build|care|check|clean|coach|collaborate|communicate|conduct|coordinate|create|deliver|design|develop|direct|drive|edit|ensure|evaluate|generate|guide|handle|help|identify|implement|improve|increase|install|lead|liaise|maintain|manage|mentor|monitor|negotiate|operate|organi[sz]e|oversee|pack|pick|plan|prepare|present|process|produce|provide|recruit|reduce|repair|report|research|resolve|review|run|schedule|sell|serve|solve|supervise|support|teach|test|train|translate|troubleshoot|update|welcome|work|write)s?$/;
 const WEAK = /^(responsible for|duties included?|worked on|tasked with|in charge of|was |i )/i;
+// "Take orders" is present; "Cut hair" and "Set tables" could be either
+export const isPresent = b => NOW_VERB.test((b.match(/^[A-Za-z-]+/) || [''])[0].toLowerCase()) && !/^(cut|put|set|read|cast|cost|hit|let|shut|split|spread)\b/i.test(b);
 export function bulletNote(b) {
   const first = (b.match(/^[A-Za-z-]+/) || [''])[0].toLowerCase();
   const weak = b.match(WEAK);
@@ -203,4 +205,22 @@ export function invented(rewrite, source) {
   for (const w of tidy(rewrite).match(NUMWORD) || []) if (!src.includes(w.toLowerCase())) out.push(w);
   for (const s of SKILLS) { const f = formIn(rewrite, s); if (f && !formIn(source, s) && !tokens(f).every(t => bag.has(t) || PLAIN.has(t))) out.push(f); }
   return [...new Set(out)];
+}
+
+// Words that make a job sound bigger than it was. Fine if the person used them, not if the AI did.
+const BIG = /\b(manag\w*|led|leads?|leading|direct(?:s|ed|ing)?|supervis\w*|overs(?:aw|ee\w*)|head(?:ed|s|ing)|coordinat\w*|co-ordinat\w*|spearhead\w*|achiev\w*|train(?:s|ed|ing)?|launch\w*|increas\w*|boost\w*|improv\w*|expert\w*|exceptional\w*|excel(?:led|s|lent)|success\w*|flawless\w*|seamless\w*|efficient\w*|effective\w*|optimi[sz]\w*|streamlin\w*|all|every|entire|sole\w*|senior|certified|qualified|professional\w*)\b/gi;
+const HELPED = /\b(help\w*|assist(?!ant)\w*|support\w*)\b/i;
+export function inflated(rewrite, source) {
+  const src = tidy(source).toLowerCase(), have = new Set((src.match(/[a-z]+/g) || []).map(stem));
+  const out = (tidy(rewrite).match(BIG) || []).filter(w => !have.has(stem(w.toLowerCase())) && !src.includes(w.toLowerCase()));
+  // "Helped with cooking" must not become "Cooked"
+  if (HELPED.test(source) && !HELPED.test(rewrite)) out.push('without saying you helped');
+  return [...new Set(out)];
+}
+// How much of what the person said is still there, from 0 to 1. Everyday words count as the same: "gave people food" and "served customers food".
+const SAME = [['people', 'customers', 'guests', 'clients', 'visitors', 'person'], ['gave', 'give', 'served', 'serve'], ['make', 'made', 'create', 'created', 'design', 'designed'], ['kids', 'kid', 'children', 'child'], ['talk', 'talked', 'speak', 'spoke', 'discuss', 'discussed'], ['walk', 'walked', 'patrol', 'patrolled'], ['write', 'writing', 'wrote', 'record', 'recorded'], ['wash', 'washed', 'laundry'], ['phone', 'phones', 'calls', 'call', 'telephone'], ['fix', 'fixed', 'repair', 'repaired'], ['everything', 'site', 'premises'], ['dates', 'expiry']].map(g => new Set(g.map(stem)));
+const FILLER = new Set('working worked work was were did doing does things thing stuff see also some what they want there them that this around okay job responsible duties charge lot lots every got get one'.split(' ').map(stem));
+export function kept(rewrite, source) {
+  const now = new Set(tokens(rewrite)), was = [...new Set(tokens(source))].filter(t => !FILLER.has(t));
+  return was.length ? was.filter(t => now.has(t) || SAME.some(g => g.has(t) && [...g].some(x => now.has(x)))).length / was.length : 1;
 }

@@ -14,9 +14,10 @@ A free resume (CV) builder that runs in your browser. Answer one easy question a
 - Reads a job ad and lists its requirements and keywords
 - Compares them with your CV, using the ad's own wording
 - Checks contact details, dates, headings, length and bullet points
-- Makes a one-column PDF with real text, and shows you the text that software reads from it
+- Makes a PDF in four looks and six colours, with links, email and phone number you can tap
+- Every look has the same one-column text underneath, and you can see exactly what software reads from it
 - Light and dark mode
-- Optional AI help that rewrites bullet points and drafts a summary on your own device
+- Optional AI help that tidies your wording on your own device. Anything it makes up or exaggerates is thrown away
 
 ## Privacy
 

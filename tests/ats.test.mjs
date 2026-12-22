@@ -59,7 +59,7 @@ test('every tappable suggestion reads well in both tenses and passes our own wor
 });
 test('summary uses only what was entered', () => {
   const cv = sample(), t = summarise(cv, ['Reliable', 'Friendly', 'Calm under pressure'], new Date(2026, 11, 22));
-  assert.match(t, /^Reliable and friendly retail assistant with 5 years of work experience, most recently at Harbour Homeware\. Known for being calm under pressure\./);
+  assert.match(t, /^Reliable and friendly, with skills in customer service, cash handling, stock control and Excel\. Currently a retail assistant at Harbour Homeware, with 5 years of work experience\. Known for being calm under pressure\./);
   assert.deepEqual(invented(t.replace('5 years', ''), JSON.stringify(cv)), []);
   assert.equal(months([{ start: 'Jan 2020', end: 'Jan 2021' }, { start: 'Jun 2020', end: 'Jan 2021' }]), 12);
   const b = blank(); b.job.title = 'IT Technician'; b.edu = [{ course: 'Matric / Grade 12', school: 'Hill High', start: '', end: '2024', notes: '' }];
@@ -85,4 +85,16 @@ test('summary grammar', async () => {
   const { summarise } = await import('../js/summary.js'), cv = blank(), S = t => { cv.job.title = t; return summarise(cv); };
   assert.match(S('HR Assistant'), /as an HR/); assert.match(S('UX Designer'), /as a UX/); assert.match(S('Electrician'), /as an electrician/); assert.match(S('Cashier'), /as a cashier/);
   cv.edu = [{ course: 'Diploma in Marketing', school: 'DUT', start: '', end: '2024', notes: '' }]; assert.match(summarise(cv), /completed a diploma in Marketing at DUT/);
+});
+test('AI exaggeration and lost facts are caught', async () => {
+  const { inflated, kept } = await import('../js/ats.js');
+  // Things the real model wrote
+  for (const [a, b] of [['Led cooking efforts', 'helped with cooking'], ['Cooked meals', 'helped with cooking'], ['Directed orders and served food', 'took orders and gave people food'], ['Manage the till and assist customers', 'I was working at the till and helping people'], ['Managed 12-hour shifts', 'I did 12 hour shifts']]) assert(inflated(a, b).length, a);
+  for (const [a, b] of [['Helped with cooking and meal preparation', 'helped with cooking'], ['Managed a team of 5', 'manage 5 people'], ['Checked people at the gate and recorded their names', 'checking people at the gate and writing there names down'], ['Assisted customers at the till', 'helping people at the till']]) assert.deepEqual(inflated(a, b), [], a);
+  assert(kept('Helped customers', 'I was working at the till and helping people') < 0.7); assert(kept('Create and publish videos', 'did video edits for tiktok, one got 17000 views') < 0.5);
+  assert(kept('Took orders and served customers food', 'took orders and gave people food') >= 0.9);
+});
+test('changing careers: summary opens with skills and keeps product names', async () => {
+  const { summarise } = await import('../js/summary.js'), cv = blank(); cv.job.title = 'Graphic Designer'; cv.skills = ['Graphic design', 'Photoshop', 'After Effects', 'Video editing']; cv.work = [{ title: 'Finance Clerk', org: 'Example Fuels', place: '', start: 'Jan 2025', end: '', now: true, bullets: '' }];
+  assert.equal(summarise(cv, ['Organised', 'Creative'], new Date(2026, 11, 1)), 'Organised and creative, with skills in graphic design, Photoshop, After Effects and video editing. Currently a finance clerk at Example Fuels, with 1 year of work experience. Looking for a role as a graphic designer and keen to do the job well.');
 });

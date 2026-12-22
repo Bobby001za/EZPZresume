@@ -3,7 +3,7 @@ export const blank = () => ({
   job: { title: '', company: '', ad: '', extra: [], hidden: [] },
   me: { name: '', headline: '', email: '', phone: '', location: '', links: '', summary: '' },
   skills: [], worked: '', work: [], projects: [], edu: [], certs: '', langs: '',
-  opts: { paper: 'A4', pages: 2 }, example: false,
+  opts: { paper: 'A4', pages: 2, look: 'bold', colour: 'indigo' }, example: false,
 });
 export const newWork = () => ({ title: '', org: '', place: '', start: '', end: '', now: false, bullets: '' });
 export const newEdu = () => ({ course: '', school: '', start: '', end: '', notes: '' });
@@ -50,5 +50,5 @@ What we offer:
   projects: [],
   edu: [{ course: 'BTEC Level 3 in Business', school: 'Leeds City College', start: '2019', end: '2021', notes: 'Grade: Distinction' }],
   certs: 'Level 2 Food Hygiene and Safety (2021)', langs: 'English, French',
-  opts: { paper: 'A4', pages: 2 },
+  opts: { paper: 'A4', pages: 2, look: 'bold', colour: 'indigo' },
 });

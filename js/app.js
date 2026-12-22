@@ -1,5 +1,5 @@
 import { bulletNote, bulletsOf, compare, cvText, formatChecks } from './ats.js';
-import { buildDoc, DENSITIES, fileName, unsupported } from './doc.js';
+import { bestFit, buildDoc, COLOURS, fileName, LOOKS, unsupported, webLink } from './doc.js';
 import { blank, newEdu, newProject, newWork, sample } from './sample.js';
 import { ACTIVITY, CERTS, COURSES, dutiesFor, inTense, JOBS, LANGS, skillsFor, WORDS } from './ideas.js';
 import { summarise } from './summary.js';
@@ -25,13 +25,15 @@ function restore(o) {
   cv.work = list(o.work, newWork).filter(filled); cv.edu = list(o.edu, newEdu).filter(filled); cv.projects = list(o.projects, newProject).filter(filled);
   cv.skills = strs(o.skills); cv.job.extra = strs(o.job?.extra); cv.job.hidden = strs(o.job?.hidden);
   if (![1, 2].includes(cv.opts.pages)) cv.opts.pages = 2;
+  if (!LOOKS[cv.opts.look]) cv.opts.look = 'bold';
+  if (!COLOURS[cv.opts.colour]) cv.opts.colour = 'indigo';
   if (!['yes', 'no'].includes(cv.worked)) cv.worked = cv.work.length ? 'yes' : '';
   return cv;
 }
 let cv = blank(), step = '', pdf = null, pages = 0, pdfText = '';
 try { const s = localStorage.getItem(KEY); if (s) cv = restore(JSON.parse(s)); } catch { /* storage blocked or damaged: start blank */ }
 const ui = { open: { work: -1, projects: -1, edu: -1 }, words: [], blank: '' };
-const bot = { state: 'off', size: 'better', progress: 0, text: '', gpu: null, sug: {}, busy: '' };
+const bot = { state: 'off', progress: 0, text: '', gpu: null, sug: {}, busy: '' };
 const blob = liquid($('#bg'));
 
 let toastTimer;
@@ -57,18 +59,22 @@ async function preview() {
   const me = ++run;
   try {
     const pdfjs = await load(); let doc, file;
-    for (let d = 0; d < DENSITIES.length; d++) {
-      file = await window.pdfMake.createPdf(buildDoc(cv, d)).getBlob();
-      if (me !== run) return false;
-      doc?.destroy(); doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise;
-      if (doc.numPages <= cv.opts.pages) break;
-    }
+    const fit = await bestFit(async d => {
+      const f = await window.pdfMake.createPdf(buildDoc(cv, d)).getBlob();
+      if (me !== run) return null;
+      doc?.destroy(); file = f; doc = await pdfjs.getDocument({ data: new Uint8Array(await f.arrayBuffer()), isEvalSupported: false }).promise;
+      return { pages: doc.numPages };
+    }, cv.opts.pages);
+    if (!fit) return false;
     const canvases = []; let text = '';
     for (let i = 1; i <= doc.numPages; i++) {
       const page = await doc.getPage(i), vp = page.getViewport({ scale: 2 }), c = document.createElement('canvas');
       c.width = vp.width; c.height = vp.height; c.setAttribute('role', 'img'); c.setAttribute('aria-label', `Page ${i} of your CV`);
       // "print" draws straight away, even when the browser has paused animation
-      await page.render({ canvas: c, canvasContext: c.getContext('2d'), viewport: vp, intent: 'print' }).promise; canvases.push(c);
+      await page.render({ canvas: c, canvasContext: c.getContext('2d'), viewport: vp, intent: 'print' }).promise;
+      const box = document.createElement('div'); box.className = 'page'; box.append(c);
+      for (const a of await page.getAnnotations()) if (/^(https?|mailto|tel):/i.test(a.url || '')) { const [x1, y1] = vp.convertToViewportPoint(a.rect[0], a.rect[1]), [x2, y2] = vp.convertToViewportPoint(a.rect[2], a.rect[3]), l = document.createElement('a'); l.href = a.url; l.target = '_blank'; l.rel = 'noopener'; l.setAttribute('aria-label', a.url); l.style.cssText = `left:${Math.min(x1, x2) / vp.width * 100}%;top:${Math.min(y1, y2) / vp.height * 100}%;width:${Math.abs(x2 - x1) / vp.width * 100}%;height:${Math.abs(y2 - y1) / vp.height * 100}%`; box.append(l); }
+      canvases.push(box);
       for (const it of (await page.getTextContent()).items) text += it.str + (it.hasEOL ? '\n' : '');
       text += '\n';
     }
@@ -101,7 +107,7 @@ function dates(path, label, yearOnly) {
 const chip = (act, value, on, label = value) => `<button class="chip" data-act="${act}" data-v="${esc(value)}" aria-pressed="${!!on}">${esc(label)}</button>`;
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const langList = () => cv.langs.split(',').map(x => x.trim()).filter(Boolean);
-const certList = () => bulletsOf(cv.certs);
+const certList = () => bulletsOf(cv.certs), linkList = () => bulletsOf(cv.me.links);
 const addForm = (form, label, hint) => `<form class="add" data-form="${form}"><label for="new-${form}">${label}${hint ? `<small>${hint}</small>` : ''}<input id="new-${form}" autocomplete="off"></label><button class="pill ghost">Add</button></form>`;
 
 // "What did you do there?": tap a suggestion or type a line
@@ -127,6 +133,7 @@ const eduEditor = (e, i) => `<div class="lab">What did you study?<small>Tap one,
   ${field(`edu.${i}.course`, 'Name on the certificate', { hint: 'For example: Diploma in Marketing' })}${field(`edu.${i}.school`, 'School, college or university')}
   <label class="tick"><input type="checkbox" id="study-${i}" data-study="${i}" ${e.end === 'Present' ? 'checked' : ''}>I'm still studying this</label>${e.end === 'Present' ? '' : dates(`edu.${i}.end`, 'What year did you finish?', true)}${field(`edu.${i}.notes`, 'Good marks or subjects?', { hint: 'Only if you want to show them' })}`;
 
+const THUMB = {"bold":"<rect width=\"48\" height=\"17\" fill=\"var(--c)\"/><path d=\"M6 7h18M6 12h28\" stroke=\"#fff\" stroke-width=\"2.500\"/><path d=\"M6 25h14M6 40h14\" stroke=\"var(--c)\" stroke-width=\"3\"/><path d=\"M6 30h36M6 34h28M6 45h36M6 49h24M6 53h30\" stroke=\"#b4b0c4\" stroke-width=\"2\"/>","modern":"<rect width=\"5\" height=\"62\" fill=\"var(--c)\"/><path d=\"M11 10h20\" stroke=\"var(--c)\" stroke-width=\"4\"/><path d=\"M11 24h12M11 40h12\" stroke=\"var(--c)\" stroke-width=\"3\"/><path d=\"M11 15h26M11 30h31M11 34h24M11 46h31M11 50h20\" stroke=\"#b4b0c4\" stroke-width=\"2\"/>","elegant":"<path d=\"M13 9h22\" stroke=\"var(--c)\" stroke-width=\"4\"/><path d=\"M16 14h16M6 28h36M12 32h24M6 46h36M6 50h28\" stroke=\"#b4b0c4\" stroke-width=\"2\"/><path d=\"M6 19h36\" stroke=\"var(--c)\" stroke-width=\"1.500\"/><path d=\"M18 24h12M18 41h12\" stroke=\"var(--c)\" stroke-width=\"2.500\"/>","simple":"<path d=\"M6 9h20\" stroke=\"var(--c)\" stroke-width=\"3.500\"/><path d=\"M6 14h30M6 26h36M6 30h28M6 42h36M6 46h30M6 50h22\" stroke=\"#b4b0c4\" stroke-width=\"2\"/><path d=\"M6 21h11M6 37h11\" stroke=\"var(--c)\" stroke-width=\"2.500\"/>"};
 const IN_APP = /FBAN|FBAV|Instagram|TikTok|musical_ly|Bytedance|LinkedInApp|Snapchat|Twitter|; wv\)/i.test(navigator.userAgent);
 // ---- One question per screen ----
 const screens = {
@@ -146,12 +153,15 @@ const screens = {
   },
   about: () => `<h2 tabindex="-1">Tell them about you</h2><p>This short part goes at the top of your CV. We can write it from your answers.</p><h3>Pick up to 3 words that describe you</h3><div class="chips">${WORDS.map(w => chip('word', w, ui.words.includes(w))).join('')}</div><button class="pill solid" data-act="write">${cv.me.summary.trim() ? 'Write it again' : 'Write it for me'}</button><div style="margin-top:26px">${field('me.summary', 'Your summary', { rows: 6, hint: 'Read it and change anything that isn\'t right' })}</div>`,
   extras: () => `<h2 tabindex="-1">Anything else?</h2><p>These are optional. Skip anything you don't have.</p><h3>Languages you speak</h3><div class="chips">${[...new Set([...LANGS, ...langList()])].map(l => chip('lang', l, langList().some(x => same(x, l)))).join('')}</div>${addForm('lang', 'Another language?')}
-    <h3>Licences and certificates</h3><div class="chips">${[...new Set([...CERTS, ...certList()])].map(c => chip('cert', c, certList().some(x => same(x, c)))).join('')}</div>${addForm('cert', 'Another one?', 'For example: Code 10 licence')}${field('me.links', 'A link to your work', { hint: 'LinkedIn, a portfolio or a website' })}`,
-  finish: () => `<h2 tabindex="-1">${cv.me.name.trim() ? `Well done, ${esc(cv.me.name.trim().split(/\s+/)[0])}!` : 'Your CV'}</h2><p>Download it now, or fix a few things first to make it stronger.</p><button class="pill solid big" data-act="save-pdf">Download my CV</button>${IN_APP ? '<p class="card" style="margin-top:22px">You opened this inside another app, and those often block downloads. If nothing happens, open the menu (usually three dots) and choose "Open in browser". Save a backup first if you\'ve typed anything.</p>' : ''}
+    <h3>Licences and certificates</h3><div class="chips">${[...new Set([...CERTS, ...certList()])].map(c => chip('cert', c, certList().some(x => same(x, c)))).join('')}</div>${addForm('cert', 'Another one?', 'For example: Code 10 licence')}<h3>Links people can tap</h3>${linkList().length ? `<div class="chips">${linkList().map(l => chip('link', l, true)).join('')}</div>` : ''}${addForm('link', 'Your website, portfolio or LinkedIn', 'For example: linkedin.com/in/yourname')}`,
+  finish: () => `<h2 tabindex="-1">${cv.me.name.trim() ? `Well done, ${esc(cv.me.name.trim().split(/\s+/)[0])}!` : 'Your CV'}</h2><p>Pick a look, then tap Download. Your links, email and phone number can be tapped in the PDF.</p>
+    <div class="looks" role="group" aria-label="Look" style="--c:${COLOURS[cv.opts.colour]}">${Object.entries(LOOKS).map(([k, n]) => `<button data-act="look" data-v="${k}" aria-pressed="${cv.opts.look === k}"><svg viewBox="0 0 48 62" aria-hidden="true"><rect width="48" height="62" fill="#fff"/>${THUMB[k]}</svg>${n}</button>`).join('')}</div>
+    <div class="colours" role="group" aria-label="Colour">${Object.entries(COLOURS).map(([k, v]) => `<button data-act="colour" data-v="${k}" aria-pressed="${cv.opts.colour === k}" aria-label="${k}" style="background:${v}"></button>`).join('')}</div>
+    <p class="help">Every look keeps the same simple text underneath, so job sites can still read it. If a job site has trouble, send the Simple one.</p>${IN_APP ? '<p class="card" style="margin-top:22px">You opened this inside another app, and those often block downloads. If nothing happens, open the menu (usually three dots) and choose "Open in browser". Save a backup first if you\'ve typed anything.</p>' : ''}
     <div id="checks" style="margin-top:30px"></div><div id="match"></div>
     <details id="d-ai"><summary>Improve my wording with AI (optional)</summary><div id="ai"></div><div id="points"></div></details>
     <details id="d-opt"><summary>Page size and length</summary><div class="two"><label for="f-pages">Longest it can be<select id="f-pages" data-bind="opts.pages" data-num><option value="1">1 page</option><option value="2">2 pages</option></select></label><label for="f-paper">Paper<select id="f-paper" data-bind="opts.paper"><option value="A4">A4 (most countries)</option><option value="Letter">Letter (USA)</option></select></label></div></details>
-    <details id="d-text"><summary>See the words a computer reads from it</summary><pre id="seen" tabindex="0" aria-label="Words read from your CV"></pre></details>
+    <details id="d-text"><summary>See the words a computer reads from it</summary><pre id="seen" role="region" tabindex="0" aria-label="Words read from your CV"></pre></details>
     <details id="d-copy"><summary>Save a copy to edit later, or start again</summary><p class="help">Your CV is already saved in this browser. A backup file lets you move it to another phone or computer. It holds your personal details, so keep it private.</p><div class="row" style="margin-bottom:18px"><button class="pill ghost sm" data-act="backup">Save a backup</button><button class="pill ghost sm" data-act="open">Open a backup</button><button class="txt" data-act="wipe">Clear everything</button><input type="file" id="file" accept=".json,application/json" hidden></div></details>`,
 };
 function drawSteps() {
@@ -171,14 +181,15 @@ const fit = () => { if (!CSS.supports('field-sizing', 'content')) for (const t o
 // Redraw after a tap without losing the person's place
 function redraw() { const id = document.activeElement?.id, a = document.activeElement?.dataset || {}, key = a.act && `[data-act="${a.act}"]${a.v !== undefined ? `[data-v="${CSS.escape(a.v)}"]` : ''}`; drawPanel(); drawSteps(); (id && document.getElementById(id) || key && $('#panel').querySelector(key))?.focus({ preventScroll: true }); }
 function show(name) {
+  if (step && step !== name) flushAdds();
   const before = STEPS.findIndex(s => s[0] === step), i = STEPS.findIndex(s => s[0] === name);
-  step = i < 0 ? '' : name; $('#home').hidden = !!step; $('#app').hidden = !step; document.body.classList.toggle('at-home', !step);
+  step = i < 0 ? '' : name; $('#home').hidden = !!step; $('#app').hidden = !step; document.body.classList.toggle('at-home', !step); document.body.classList.toggle('at-finish', step === 'finish');
   if (!step) { $('#start').textContent = anything() && !cv.example ? 'Carry on with my CV' : 'Make my CV'; blob.set(true, 0); return; }
   closeAll(); tidyLists();
   if (step === 'work' && cv.worked === 'yes' && !cv.work.length) { cv.work.push(newWork()); ui.open.work = 0; }
   drawPanel(); drawSteps();
   const p = $('#panel'); p.classList.remove('in', 'back'); void p.offsetWidth; p.classList.add('in'); p.classList.toggle('back', i < before);
-  $('#foot').innerHTML = `${i ? `<button class="pill ghost" data-go="${STEPS[i - 1][0]}">Back</button>` : '<a class="pill ghost" href="#">Back</a>'}${i < STEPS.length - 1 ? `<button class="pill solid" data-go="${STEPS[i + 1][0]}">${step === 'extras' ? 'Finish' : 'Next'}</button>` : ''}`;
+  $('#foot').innerHTML = `${i ? `<button class="pill ghost" data-go="${STEPS[i - 1][0]}">Back</button>` : '<a class="pill ghost" href="#">Back</a>'}${i < STEPS.length - 1 ? `<button class="pill solid" data-go="${STEPS[i + 1][0]}">${step === 'extras' ? 'Finish' : 'Next'}</button>` : '<button class="pill solid" data-act="save-pdf">Download my CV</button>'}`;
   scrollTo({ top: 0, behavior: 'instant' }); if (before >= 0) $('#panel h2').focus({ preventScroll: true });
   if (!pages) preview();
 }
@@ -196,16 +207,16 @@ function drawChecks() {
   m.innerHTML = `<details id="d-match" ${mo ? 'open' : ''}><summary>You match ${c.matched} of ${c.total} skills in the job advert</summary><ul class="list">${c.reqs.map(r => `<li>${mark(r.state === 'shown')}<span>${esc(r.text)}<small>${[r.nice ? 'Nice to have' : '', { shown: 'On your CV', partly: 'Partly on your CV', missing: 'Not on your CV yet' }[r.state], r.verify ? 'Check that this is true for you' : ''].filter(Boolean).join('. ')}</small></span></li>`).join('')}</ul><p class="help">Only add what's true. <button class="txt" data-go="skills">Change my skills</button></p></details>`;
 }
 function drawAi() {
-  const el = $('#ai'); if (!el) return; const m = ai.MODELS[bot.size];
+  const el = $('#ai'); if (!el) return; const m = ai.MODEL;
   el.innerHTML = bot.gpu === null ? '<p>Checking your device.</p>' : !bot.gpu ? "<p class=\"help\">This device or browser can't run the AI helper. You don't need it: everything else works.</p>"
     : bot.state === 'loading' ? `<div class="meter"><i style="width:${bot.progress * 100}%"></i></div><p role="status">${Math.round(bot.progress * 100)}% ready</p><button class="pill ghost sm" data-act="ai-stop">Cancel</button>`
     : bot.state === 'on' ? `<p>Ready. Nothing changes until you say so.</p><div class="row"><button class="pill solid sm" data-act="ai-points" ${bot.busy ? 'disabled' : ''}>Improve my job points</button><button class="pill ghost sm" data-act="ai-summary" ${bot.busy ? 'disabled' : ''}>Improve my summary</button></div>${bot.busy ? `<p role="status" style="margin-top:14px">${esc(bot.busy)}</p>` : ''}${suggestion('summary')}<p><button class="txt" data-act="ai-remove" ${bot.busy ? 'disabled' : ''}>Delete the AI from this device</button></p>`
-    : `<p class="help">The AI runs on your own device, so your CV isn't uploaded. The first time, it downloads about <strong>${m.mb} MB</strong>, so use Wi-Fi, not mobile data.</p>${bot.text ? `<p role="alert">${esc(bot.text)}</p>` : ''}<label for="ai-size">Size<select id="ai-size">${Object.entries(ai.MODELS).map(([k, x]) => `<option value="${k}" ${k === bot.size ? 'selected' : ''}>${x.label} (${x.mb} MB)</option>`).join('')}</select></label><button class="pill ghost" data-act="ai-on">Turn on the AI helper</button>`;
+    : `<p class="help">The AI runs on your own device, so your CV isn't uploaded. The first time, it downloads about <strong>${m.mb} MB</strong>, so use Wi-Fi, not mobile data.</p>${bot.text ? `<p role="alert">${esc(bot.text)}</p>` : ''}<button class="pill ghost" data-act="ai-on">Turn on the AI helper</button>`;
 }
 function suggestion(key) {
   const s = bot.sug[key]; if (!s) return '';
   if (s.text) return `<div class="sug"><p><strong>Try this:</strong> ${esc(s.text)}</p><div class="row"><button class="pill solid sm" data-act="use" data-key="${key}">Use this</button><button class="pill ghost sm" data-act="keep" data-key="${key}">Keep mine</button></div></div>`;
-  return `<div class="sug"><p style="margin:0">${s.same ? 'Yours is already good.' : `Yours is safer. The AI ${s.refused?.length ? `added something you didn't write (${esc(s.refused.join(', '))})` : "changed your facts"}, so we threw its version away.`}</p></div>`;
+  return `<div class="sug"><p style="margin:0">${s.same ? 'Yours is already good.' : s.stuck ? "The AI couldn't make this one better. Try adding a detail, like how many or how often." : `Yours is safer. The AI ${s.refused?.length ? `added something you didn't write (${esc(s.refused.join(', '))})` : 'changed your facts'}, so we threw its version away.`}</p></div>`;
 }
 function drawPoints() {
   const el = $('#points'); if (!el || bot.state !== 'on') { if (el) el.innerHTML = ''; return; }
@@ -220,7 +231,7 @@ const redrawAi = () => { if (step === 'finish') { drawAi(); drawPoints(); } };
 const bulletAt = key => { const [i, j] = key.split(':').map(Number); return { w: cv.work[i], j, text: bulletsOf(cv.work[i]?.bullets || '')[j] }; };
 async function think(msg, fn) {
   if (bot.busy) return; bot.busy = msg; redrawAi();
-  try { await fn(); } catch (e) { console.error(e); toast('The AI stopped. Please try again.'); if (/lost|device|memory|dispos/i.test(e.message)) { ai.stop(); bot.state = 'off'; bot.text = 'It ran out of memory. Try the smaller size.'; } }
+  try { await fn(); } catch (e) { console.error(e); toast('The AI stopped. Please try again.'); if (/lost|device|memory|dispos/i.test(e.message)) { ai.stop(); bot.state = 'off'; bot.text = 'It ran out of memory. Close other tabs and apps, then try again.'; } }
   bot.busy = ''; redrawAi();
 }
 async function rewrite(key) { const { w, text } = bulletAt(key); if (!text) return; const r = await ai.rewriteBullet(cv, w, text); if (bulletAt(key).text === text) bot.sug[key] = { ...r, from: text }; }
@@ -247,6 +258,9 @@ const acts = {
   sample() { if (anything() && !cv.example && !confirm('This replaces what you typed with a made-up example. Continue?')) return; cv = { ...sample(), example: true }; bot.sug = {}; ui.words = []; changed(); go('finish'); },
   wipe() { if (!confirm('Delete your CV from this browser? You can\'t undo this.')) return; cv = blank(); bot.sug = {}; ui.words = []; changed(); try { localStorage.removeItem(KEY); } catch { /* nothing saved */ } if (step) go('you'); else show(''); toast('Your details are cleared'); },
   own() { const same = JSON.stringify(cv) === JSON.stringify({ ...sample(), example: true }); if (!same && !confirm('Clear the example and start your own CV?')) return; cv = blank(); bot.sug = {}; ui.words = []; changed(); go('you'); },
+  look(d) { cv.opts.look = d.v; changed(); redraw(); },
+  colour(d) { cv.opts.colour = d.v; changed(); redraw(); },
+  link(d) { cv.me.links = flip(linkList(), d.v).join('\n'); changed(); redraw(); },
   see() { $('#slot2').append($('#pages')); $('#sheet').showModal(); }, unsee() { $('#sheet').close(); },
   want(d) { cv.job.title = d.v; changed(); redraw(); },
   worked(d) { cv.worked = d.v; const k = d.v === 'yes' ? 'work' : 'projects'; tidyLists(); closeAll(); if (!cv[k].length) { cv[k].push(k === 'work' ? newWork() : newProject()); ui.open[k] = 0; } changed(); redraw(); if (ui.open[k] >= 0) focusFirst(k); },
@@ -268,12 +282,12 @@ const acts = {
   open() { $('#file').click(); },
   async 'ai-on'() {
     bot.state = 'loading'; bot.progress = 0; bot.text = ''; drawAi(); let last = 0;
-    try { await ai.load(bot.size, p => { bot.progress = p; if (Date.now() - last > 300) { last = Date.now(); if (bot.state === 'loading') drawAi(); } }); bot.state = 'on'; toast('The AI helper is ready'); }
-    catch (e) { ai.stop(); bot.state = 'off'; if (e.message !== 'Stopped') { console.error(e); bot.text = "It couldn't start. Check your internet and free space, or try the smaller size."; } }
+    try { await ai.load(p => { bot.progress = p; if (Date.now() - last > 300) { last = Date.now(); if (bot.state === 'loading') drawAi(); } }); bot.state = 'on'; toast('The AI helper is ready'); }
+    catch (e) { ai.stop(); bot.state = 'off'; if (e.message !== 'Stopped') { console.error(e); bot.text = "It couldn't start. Check your internet and free space, then try again."; } }
     redrawAi();
   },
   'ai-stop'() { ai.stop(); },
-  'ai-remove': () => think('Deleting the AI files', async () => { await ai.remove(bot.size); ai.stop(); bot.state = 'off'; bot.sug = {}; toast('The AI is deleted from this device'); }),
+  'ai-remove': () => think('Deleting the AI files', async () => { await ai.remove(); ai.stop(); bot.state = 'off'; bot.sug = {}; toast('The AI is deleted from this device'); }),
   'ai-points': () => think('Reading your job points', async () => { const keys = cv.work.flatMap((w, i) => bulletsOf(w.bullets).map((_, j) => `${i}:${j}`)); for (const [n, k] of keys.entries()) { if (bot.sug[k]) continue; bot.busy = `Working on ${n + 1} of ${keys.length}`; redrawAi(); await rewrite(k); } }),
   'ai-summary': () => think('Writing your summary', async () => { bot.sug.summary = await ai.writeSummary(cv); }),
   use(d) {
@@ -286,13 +300,14 @@ const acts = {
 };
 document.addEventListener('click', e => {
   if (cv.example && e.target.closest('a[href="#you"]')) { e.preventDefault(); return acts.own(); }
+  // On phones the small preview on the last step opens the big one
+  if (step === 'finish' && innerWidth <= 860 && e.target.closest('aside .stand')) return acts.see();
   const b = e.target.closest('[data-go],[data-act]'); if (!b || b.disabled) return;
   if (b.dataset.go) go(b.dataset.go); else acts[b.dataset.act](b.dataset, b);
 });
 $('#sheet').addEventListener('close', () => $('#slot').append($('#pages')));
 document.addEventListener('input', e => {
   const t = e.target, d = t.dataset;
-  if (t.id === 'ai-size') { bot.size = t.value; return drawAi(); }
   if (d.duty) { const [k, i, j] = d.duty.split('.'), r = cv[k][i].bullets ? cv[k][i].bullets.split('\n') : []; if (+j >= r.length) ui.blank = ''; if (t.value.includes('\n')) t.value = t.value.replace(/\s*\n\s*/g, ' '); r[j] = t.value; cv[k][i].bullets = r.join('\n'); fit(); bot.sug = {}; return changed(); }
   if (d.now) {
     const w = cv.work[d.now], was = dutiesFor(w.title); w.now = t.checked;
@@ -319,10 +334,17 @@ document.addEventListener('change', async e => {
   try { const o = JSON.parse(await t.files[0].text()); if (!o?.me || !Array.isArray(o.work)) throw 0; if (anything() && !confirm('Replace what is here with this backup?')) return; cv = restore(o); bot.sug = {}; changed(); show('finish'); toast('Your backup is open'); }
   catch { toast("That file isn't a backup from this site"); }
 });
+function addValue(f, v) {
+  if (f === 'link') { if (!webLink(v)) return false; if (!linkList().some(x => same(x, v))) cv.me.links = [...linkList(), v].join('\n'); }
+  else if (f === 'skill') v.split(',').forEach(addSkill); else if (f === 'lang') { if (!langList().some(x => same(x, v))) cv.langs = [...langList(), v].join(', '); } else if (!certList().some(x => same(x, v))) cv.certs = [...certList(), v].join('\n');
+  changed(); return true;
+}
+// Typed something but forgot to tap Add? Keep it.
+function flushAdds() { for (const f of document.querySelectorAll('#panel form[data-form]')) { const i = f.querySelector('input'), v = i.value.trim(); i.value = ''; if (v) addValue(f.dataset.form, v); } }
 document.addEventListener('submit', e => {
-  e.preventDefault(); const f = e.target.dataset.form, i = e.target.querySelector('input'), v = i.value.trim(); if (!v) return;
-  if (f === 'skill') v.split(',').forEach(addSkill); else if (f === 'lang') { if (!langList().some(x => same(x, v))) cv.langs = [...langList(), v].join(', '); } else if (!certList().some(x => same(x, v))) cv.certs = [...certList(), v].join('\n');
-  changed(); redraw(); $(`#new-${f}`).focus();
+  e.preventDefault(); const f = e.target.dataset.form, v = e.target.querySelector('input').value.trim(); if (!v) return;
+  if (!addValue(f, v)) return toast("That doesn't look like a web address. It should look like mysite.com");
+  redraw(); $(`#new-${f}`).focus();
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.isComposing && e.target.matches?.('#panel input[data-bind]')) { e.preventDefault(); const all = [...document.querySelectorAll('#panel [data-bind],#panel select')], next = all[all.indexOf(e.target) + 1]; next ? next.focus() : e.target.blur(); }
