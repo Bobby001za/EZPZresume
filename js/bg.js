@@ -47,12 +47,12 @@ export function liquid(canvas) {
   gl.enableVertexAttribArray(0); gl.bindAttribLocation(prog, 0, 'p'); gl.vertexAttribPointer(gl.getAttribLocation(prog, 'p'), 2, gl.FLOAT, false, 0, 0);
   const U = Object.fromEntries(['r', 't', 'k', 'sc', 'dim', 'off', 'ms'].map(n => [n, gl.getUniformLocation(prog, n)]));
   let home = true, goal = 0, k = 0, last = 0, clock = 0, until = 0, scale = 0.75, slow = 0, mx = 0, my = 0, tx = 0, ty = 0, seen = true, raf = 0;
-  const size = () => { const w = Math.max(1, Math.round(innerWidth * scale)), h = Math.max(1, Math.round(innerHeight * scale)); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); } };
+  const size = () => { const w = Math.max(1, Math.round(canvas.clientWidth * scale)), h = Math.max(1, Math.round(canvas.clientHeight * scale)); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); } };
   function paint() {
-    size(); const wide = innerWidth > 860, a = innerWidth / innerHeight;
+    size(); const wide = innerWidth > 860, a = canvas.clientWidth / canvas.clientHeight;
     gl.uniform2f(U.r, canvas.width, canvas.height); gl.uniform1f(U.t, clock); gl.uniform1f(U.k, k); gl.uniform2f(U.ms, mx, my);
-    gl.uniform1f(U.sc, home ? (wide ? 0.98 : 0.6) : (wide ? 0.62 : 0.4)); gl.uniform1f(U.dim, home ? 0 : 0.6);
-    gl.uniform2f(U.off, home ? (wide ? a * 0.25 : 0) : a * (wide ? 0.4 : 0.3), home ? (wide ? -0.01 : -0.2) : (wide ? 0.3 : 0.36));
+    gl.uniform1f(U.sc, home ? (wide ? 0.98 : 0.46) : (wide ? 0.62 : 0.4)); gl.uniform1f(U.dim, home ? 0 : wide ? 0.6 : 0.72);
+    gl.uniform2f(U.off, home ? (wide ? a * 0.25 : 0) : a * (wide ? 0.4 : 0.3), home ? (wide ? -0.01 : -0.29) : (wide ? 0.3 : 0.36));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   function frame(now) {
@@ -69,7 +69,7 @@ export function liquid(canvas) {
   const wake = () => { if (still.matches) { k = home ? 1 : goal; clock = 2; paint(); } else if (!raf) raf = requestAnimationFrame(frame); };
   addEventListener('resize', () => { until = performance.now() + 300; wake(); }); document.addEventListener('visibilitychange', wake);
   addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { tx = e.clientX / innerWidth * 2 - 1; ty = e.clientY / innerHeight * 2 - 1; } }, { passive: true });
-  addEventListener('scroll', () => { const s = !home || scrollY < innerHeight * 1.1; if (s !== seen) { seen = s; if (s) wake(); } }, { passive: true });
+  addEventListener('scroll', () => { const s = !home || scrollY < canvas.clientHeight; if (s !== seen) { seen = s; if (s) wake(); } }, { passive: true });
   wake();
   return { set(isHome, progress) { if (isHome === home && progress === goal && !isHome) return; home = isHome; goal = progress; seen = true; until = performance.now() + 2600; wake(); } };
 }

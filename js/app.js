@@ -223,7 +223,7 @@ async function rewrite(key) { const { w, text } = bulletAt(key); if (!text) retu
 const focusFirst = k => { const e = $(`#panel [data-bind^="${k}.${ui.open[k]}."]`); e?.closest('.card').scrollIntoView({ block: 'start' }); e?.focus({ preventScroll: true }); };
 const tidyEntry = x => { if ('bullets' in x) x.bullets = x.bullets.split('\n').map(s => s.trim()).filter(Boolean).join('\n'); };
 const acts = {
-  sample() { if (anything() && !cv.example && !confirm('This replaces what you typed with a made-up example. Continue?')) return; cv = { ...sample(), example: true }; bot.sug = {}; ui.words = []; changed(); go('finish'); toast('This is a made-up person'); },
+  sample() { if (anything() && !cv.example && !confirm('This replaces what you typed with a made-up example. Continue?')) return; cv = { ...sample(), example: true }; bot.sug = {}; ui.words = []; changed(); go('finish'); },
   wipe() { if (!confirm('Delete your CV from this browser? You can\'t undo this.')) return; cv = blank(); bot.sug = {}; ui.words = []; changed(); try { localStorage.removeItem(KEY); } catch { /* nothing saved */ } if (step) go('you'); else show(''); toast('Your details are cleared'); },
   own() { const same = JSON.stringify(cv) === JSON.stringify({ ...sample(), example: true }); if (!same && !confirm('Clear the example and start your own CV?')) return; cv = blank(); bot.sug = {}; ui.words = []; changed(); go('you'); },
   see() { $('#slot2').append($('#pages')); $('#sheet').showModal(); }, unsee() { $('#sheet').close(); },
