@@ -34,3 +34,7 @@ test('ad skills go first; file name and odd characters are safe', async () => {
   const cv = sample(); assert.match(buildDoc(cv).content.find(x => /Cash handling/.test(x.text)).text, /Cash handling, Stock control|Cash handling/);
   assert.equal(fileName(cv), 'Sam-Okafor-CV-Northgate-Home.pdf'); assert.deepEqual(unsupported('Hi 😀 你'), ['😀', '你']);
 });
+test('jobs come out newest first, and the wanted job fills an empty headline', () => {
+  const cv = sample(); cv.work.reverse(); cv.me.headline = ''; const c = JSON.stringify(buildDoc(cv).content);
+  assert(c.indexOf('Retail Assistant') < c.indexOf('Millstone')); assert(c.indexOf('Customer Service Advisor') > 0);
+});

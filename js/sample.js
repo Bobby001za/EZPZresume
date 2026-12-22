@@ -2,8 +2,8 @@ export const blank = () => ({
   v: 1,
   job: { title: '', company: '', ad: '', extra: [], hidden: [] },
   me: { name: '', headline: '', email: '', phone: '', location: '', links: '', summary: '' },
-  skills: [], work: [newWork()], projects: [], edu: [newEdu()], certs: '', langs: '',
-  opts: { paper: 'A4', pages: 2 },
+  skills: [], worked: '', work: [], projects: [], edu: [], certs: '', langs: '',
+  opts: { paper: 'A4', pages: 2 }, example: false,
 });
 export const newWork = () => ({ title: '', org: '', place: '', start: '', end: '', now: false, bullets: '' });
 export const newEdu = () => ({ course: '', school: '', start: '', end: '', notes: '' });
@@ -41,9 +41,10 @@ What we offer:
     name: 'Sam Okafor', headline: 'Customer Service Advisor', email: 'sam.okafor@example.com', phone: '07700 900123', location: 'Leeds', links: '',
     summary: 'Friendly and organised retail assistant with three years of customer service experience in a busy homeware shop. Used to solving problems face to face and by phone, and to keeping accurate records at the till and in the stock room.',
   },
+  worked: 'yes',
   skills: ['Customer service', 'Cash handling', 'Stock control', 'Excel', 'Teamwork', 'Time management'],
   work: [
-    { title: 'Retail Assistant', org: 'Harbour Homeware', place: 'Leeds', start: 'Jun 2023', end: '', now: true, bullets: 'Serve around 80 customers a day on the shop floor and at the till\nResponsible for complaints and returns at the service desk\nTrained 4 new starters on the till and returns process' },
+    { title: 'Retail Assistant', org: 'Harbour Homeware', place: 'Leeds', start: 'Jun 2023', end: '', now: true, bullets: 'Serve around 80 customers a day on the shop floor and at the till\nHandle complaints and returns at the service desk\nTrain new starters on the till and returns process' },
     { title: 'Café Team Member', org: 'Millstone Café', place: 'Leeds', start: 'Sep 2021', end: 'May 2023', now: false, bullets: 'Took orders and payments during lunch rushes of up to 60 people\nChecked deliveries against order sheets and reported missing items' },
   ],
   projects: [],

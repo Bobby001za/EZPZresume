@@ -13,6 +13,15 @@ const CAN_PRINT = /[\u0020-\u024f\u0300-\u0304\u0306-\u030c\u0323\u0370-\u03ff\u
 export const unsupported = s => [...new Set([...tidy(s)].filter(c => !CAN_PRINT.test(c)))];
 const clean = s => [...tidy(s)].filter(c => CAN_PRINT.test(c)).join('').replace(/ {2,}/g, ' ').trim();
 
+// "Mar 2022" or "2022" as a month count, or 0
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+export function when(s) {
+  const y = /\d{4}/.exec(s || ''); if (!y) return 0;
+  return +y[0] * 12 + Math.max(0, MONTHS.indexOf(s.trim().slice(0, 3).toLowerCase()));
+}
+// Newest first, whatever order they were typed in. Undated entries stay on top while being filled in.
+const newest = list => { const k = x => x.now || x.end === 'Present' ? 1e9 : when(x.end) || when(x.start) || 1e9 + 1; return [...list].sort((a, b) => k(b) - k(a) || when(b.start) - when(a.start)); };
+
 export function orderedSkills(cv) {
   // Skills the ad asks for go first
   if (!cv.job.ad.trim()) return cv.skills;
@@ -31,21 +40,22 @@ export function buildDoc(cv, density = 0) {
     ...(sub ? [{ text: sub, headlineLevel: 2 }] : []));
 
   content.push({ text: c(me.name) || 'Your name', fontSize: d.size * 2, bold: true, color: '#10223a', lineHeight: 1.05 });
-  if (c(me.headline)) content.push({ text: c(me.headline), fontSize: d.size + 1.5, margin: [0, 1, 0, 0] });
+  const headline = c(me.headline) || c(cv.job.title);
+  if (headline) content.push({ text: headline, fontSize: d.size + 1.5, margin: [0, 1, 0, 0] });
   const contact = join([me.location, me.phone, me.email, ...bulletsOf(me.links)], '  |  ');
   if (contact) content.push({ text: contact, margin: [0, 3, 0, 0] });
 
   if (c(me.summary)) { head('Professional Summary'); content.push({ text: c(me.summary.replace(/\s+/g, ' ')) }); }
   const skills = orderedSkills(cv).map(c).filter(Boolean);
   if (skills.length) { head('Skills'); content.push({ text: skills.join(', ') }); }
-  const work = cv.work.filter(w => c(w.title) || c(w.org));
+  const work = newest(cv.work.filter(w => c(w.title) || c(w.org)));
   if (work.length) {
     head('Work Experience');
     work.forEach((w, i) => { entry(c(w.title) || c(w.org), c(w.title) ? join([w.org, w.place], ', ') : c(w.place), span(w.start, w.end, w.now), !i); points(w.bullets); });
   }
   const proj = cv.projects.filter(p => c(p.name));
-  if (proj.length) { head('Projects'); proj.forEach((p, i) => { entry(c(p.name), c(p.link), '', !i); points(p.bullets); }); }
-  const edu = cv.edu.filter(e => c(e.course) || c(e.school));
+  if (proj.length) { head(work.length ? 'Projects and Volunteering' : 'Experience and Projects'); proj.forEach((p, i) => { entry(c(p.name), c(p.link), '', !i); points(p.bullets); }); }
+  const edu = newest(cv.edu.filter(e => c(e.course) || c(e.school)));
   if (edu.length) {
     head('Education');
     edu.forEach((e, i) => { entry(c(e.course) || c(e.school), c(e.course) ? c(e.school) : '', span(e.start, e.end), !i); if (c(e.notes)) content.push({ text: c(e.notes) }); });

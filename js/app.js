@@ -1,39 +1,51 @@
-import { analyseAd, bulletNote, bulletsOf, compare, cvText, formatChecks } from './ats.js';
+import { bulletNote, bulletsOf, compare, cvText, formatChecks } from './ats.js';
 import { buildDoc, DENSITIES, fileName, unsupported } from './doc.js';
 import { blank, newEdu, newProject, newWork, sample } from './sample.js';
+import { ACTIVITY, CERTS, COURSES, dutiesFor, inTense, JOBS, LANGS, skillsFor, WORDS } from './ideas.js';
+import { summarise } from './summary.js';
+import { liquid } from './bg.js';
 import * as ai from './ai.js';
 
 const KEY = 'ezpzresume-v1', $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const STEPS = [['job', 'Job ad'], ['details', 'Your details'], ['tailor', 'Tailor'], ['download', 'Download']];
+const STEPS = [['you', 'You'], ['job', 'Job'], ['work', 'Work'], ['school', 'School'], ['skills', 'Skills'], ['about', 'About'], ['extras', 'Extras'], ['finish', 'Finish']];
 
 // Copies only known fields, so an old or edited backup file can't break the page
 function shape(from, to) {
-  if (Array.isArray(to)) return to;
   const out = {};
-  for (const k in to) out[k] = to[k] && typeof to[k] === 'object' && !Array.isArray(to[k]) ? shape(from?.[k] || {}, to[k]) : typeof from?.[k] === typeof to[k] && !Array.isArray(to[k]) ? from[k] : to[k];
+  for (const k in to) {
+    const a = to[k], b = from?.[k];
+    out[k] = Array.isArray(a) ? a : a && typeof a === 'object' ? shape(b || {}, a) : typeof b === typeof a ? b : a;
+  }
   return out;
 }
 function restore(o) {
   const cv = shape(o, blank()), list = (a, make) => Array.isArray(a) ? a.slice(0, 40).map(x => shape(x, make())) : [], strs = a => Array.isArray(a) ? a.filter(x => typeof x === 'string').slice(0, 80) : [];
-  cv.work = list(o.work, newWork); cv.edu = list(o.edu, newEdu); cv.projects = list(o.projects, newProject);
+  const filled = x => Object.values(x).some(v => v && v !== true);
+  cv.work = list(o.work, newWork).filter(filled); cv.edu = list(o.edu, newEdu).filter(filled); cv.projects = list(o.projects, newProject).filter(filled);
   cv.skills = strs(o.skills); cv.job.extra = strs(o.job?.extra); cv.job.hidden = strs(o.job?.hidden);
   if (![1, 2].includes(cv.opts.pages)) cv.opts.pages = 2;
+  if (!['yes', 'no'].includes(cv.worked)) cv.worked = cv.work.length ? 'yes' : '';
   return cv;
 }
-let cv = blank(), step = 'job', pdf = null, pages = 0, pdfText = '';
+let cv = blank(), step = '', pdf = null, pages = 0, pdfText = '';
 try { const s = localStorage.getItem(KEY); if (s) cv = restore(JSON.parse(s)); } catch { /* storage blocked or damaged: start blank */ }
+const ui = { open: { work: -1, projects: -1, edu: -1 }, words: [] };
 const bot = { state: 'off', size: 'better', progress: 0, text: '', gpu: null, sug: {}, busy: '' };
+const blob = liquid($('#bg'));
 
 let toastTimer;
-function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => e.classList.remove('on'), 4500); }
+function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => e.classList.remove('on'), 3500); }
 let saveWarned = false;
 function changed() {
-  try { localStorage.setItem(KEY, JSON.stringify(cv)); } catch { if (!saveWarned) { saveWarned = true; toast("This browser won't save your work. Use Save a backup before you leave."); } }
-  schedule();
+  try { localStorage.setItem(KEY, JSON.stringify(cv)); } catch { if (!saveWarned) { saveWarned = true; toast("This browser won't save your work. Save a backup on the last step."); } }
+  clearTimeout(timer); timer = setTimeout(preview, 500); drawSteps();
 }
+const anything = () => !!(cv.me.name || cv.me.email || cv.job.title || cv.job.ad || cv.skills.length || cv.work.length || cv.edu.length);
+const done = { you: () => cv.me.name && cv.me.email && cv.me.phone, job: () => cv.job.title, work: () => cv.work.some(w => w.title && w.org) || cv.projects.some(p => p.name), school: () => cv.edu.some(e => e.course), skills: () => cv.skills.length >= 6, about: () => cv.me.summary.trim().length > 40, extras: () => cv.certs || cv.langs || cv.me.links };
+const progress = () => Object.values(done).filter(f => f()).length / 7;
 
-// ---- Preview: shows the real PDF, not a lookalike ----
+// ---- The PDF ----
 let timer, run = 0, libs;
 const script = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src)); document.head.append(s); });
 const load = () => libs ??= (async () => {
@@ -41,190 +53,258 @@ const load = () => libs ??= (async () => {
   const js = await import('../vendor/pdf.min.mjs'); js.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
   return js;
 })().catch(e => { libs = null; throw e; });
-function schedule() { clearTimeout(timer); timer = setTimeout(preview, 450); }
 async function preview() {
   const me = ++run;
   try {
-    const pdfjs = await load(); let doc, blob;
+    const pdfjs = await load(); let doc, file;
     for (let d = 0; d < DENSITIES.length; d++) {
-      blob = await window.pdfMake.createPdf(buildDoc(cv, d)).getBlob();
-      if (me !== run) return;
-      doc?.destroy(); doc = await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false }).promise;
+      file = await window.pdfMake.createPdf(buildDoc(cv, d)).getBlob();
+      if (me !== run) return false;
+      doc?.destroy(); doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise;
       if (doc.numPages <= cv.opts.pages) break;
     }
     const canvases = []; let text = '';
     for (let i = 1; i <= doc.numPages; i++) {
       const page = await doc.getPage(i), vp = page.getViewport({ scale: 2 }), c = document.createElement('canvas');
       c.width = vp.width; c.height = vp.height; c.setAttribute('role', 'img'); c.setAttribute('aria-label', `Page ${i} of your CV`);
-      await page.render({ canvas: c, canvasContext: c.getContext('2d'), viewport: vp }).promise; canvases.push(c);
+      // "print" draws straight away, even when the browser has paused animation
+      await page.render({ canvas: c, canvasContext: c.getContext('2d'), viewport: vp, intent: 'print' }).promise; canvases.push(c);
       for (const it of (await page.getTextContent()).items) text += it.str + (it.hasEOL ? '\n' : '');
       text += '\n';
     }
-    if (me !== run) return doc.destroy();
-    pdf = blob; pages = doc.numPages; pdfText = text.replace(/\n{2,}/g, '\n').trim(); doc.destroy();
+    const n = doc.numPages; doc.destroy();
+    if (me !== run) return false;
+    pdf = file; pages = n; pdfText = text.replace(/\n{2,}/g, '\n').trim();
     $('#pages').replaceChildren(...canvases);
-    $('#pv-info').textContent = `${pages} page${pages > 1 ? 's' : ''}, ${cv.opts.paper}`;
-    if (step === 'download') drawResults();
-  } catch (e) { if (me === run) { console.error(e); $('#pv-info').textContent = "Couldn't make the preview. Reload the page to try again."; } }
+    $('#pv-info').textContent = `Your CV so far: ${pages} page${pages > 1 ? 's' : ''}`;
+    if (step === 'finish') drawChecks();
+    return true;
+  } catch (e) { if (me === run) { console.error(e); $('#pv-info').textContent = "Couldn't show your CV. Reload the page to try again."; } return false; }
 }
 
-// ---- Panels ----
-const ICON = {
-  ok: '<svg viewBox="0 0 24 24" role="img" aria-label="Good"><circle cx="12" cy="12" r="11" fill="#0d6699"/><path d="m7 12 4 4 7-8" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  part: '<svg viewBox="0 0 24 24" role="img" aria-label="Partly"><circle cx="12" cy="12" r="10" fill="none" stroke="#b04400" stroke-width="2.2"/><path d="M12 2a10 10 0 0 0 0 20z" fill="#b04400"/></svg>',
-  no: '<svg viewBox="0 0 24 24" role="img" aria-label="To fix"><circle cx="12" cy="12" r="11" fill="#ff7a1a"/><path d="M12 6v7" stroke="#10223a" stroke-width="2.8" stroke-linecap="round"/><circle cx="12" cy="17" r="1.7" fill="#10223a"/></svg>',
-};
+// ---- Building blocks ----
+const mark = (ok) => ok ? '<svg viewBox="0 0 26 26" role="img" aria-label="Done"><circle cx="13" cy="13" r="12" fill="#6ff3ff"/><path d="m7.500 13.500 4 4 7.500-9" fill="none" stroke="#0a0714" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>' : '<svg viewBox="0 0 26 26" role="img" aria-label="To do"><circle cx="13" cy="13" r="11" fill="none" stroke="#ff7ae5" stroke-width="2.500" stroke-dasharray="4 3"/></svg>';
 const get = p => p.split('.').reduce((o, k) => o[k], cv);
 const set = (p, v) => { const k = p.split('.'), l = k.pop(); k.reduce((o, x) => o[x], cv)[l] = v; };
 function field(path, label, o = {}) {
-  const id = 'f-' + path.replace(/\./g, '-'), at = `id="${id}" data-bind="${path}" placeholder="${esc(o.ph)}" ${o.ac ? `autocomplete="${o.ac}"` : ''}`;
-  return `<label class="${o.full ? 'full' : ''}" for="${id}">${label}${o.hint ? ` <small>${o.hint}</small>` : ''}${o.rows ? `<textarea ${at} rows="${o.rows}">${esc(get(path))}</textarea>` : `<input ${at} type="${o.type || 'text'}" value="${esc(get(path))}">`}</label>`;
+  const id = 'f-' + path.replace(/\./g, '-'), at = `id="${id}" data-bind="${path}" ${o.ac ? `autocomplete="${o.ac}"` : 'autocomplete="off"'} ${o.mode ? `inputmode="${o.mode}"` : ''}`;
+  return `<label for="${id}">${label}${o.hint ? `<small>${o.hint}</small>` : ''}${o.rows ? `<textarea ${at} rows="${o.rows}">${esc(get(path))}</textarea>` : `<input ${at} type="${o.type || 'text'}" value="${esc(get(path))}">`}<span class="err" role="alert"></span></label>`;
 }
-const nav = () => { const i = STEPS.findIndex(s => s[0] === step), p = STEPS[i - 1], n = STEPS[i + 1]; return `<div class="next">${p ? `<button class="btn ghost" data-go="${p[0]}">Back</button>` : '<span></span>'}${n ? `<button class="btn hot" data-go="${n[0]}">Next: ${n[1]}</button>` : ''}</div>`; };
-const top = (key, i, len, name) => `<div class="item-top"><strong>${name} ${i + 1}</strong><span class="icons"><button data-act="up" data-k="${key}" data-i="${i}" ${i ? '' : 'disabled'} aria-label="Move ${name.toLowerCase()} ${i + 1} up">Up</button><button data-act="down" data-k="${key}" data-i="${i}" ${i < len - 1 ? '' : 'disabled'} aria-label="Move ${name.toLowerCase()} ${i + 1} down">Down</button><button data-act="del" data-k="${key}" data-i="${i}" aria-label="Remove ${name.toLowerCase()} ${i + 1}">Remove</button></span></div>`;
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], NOW = new Date().getFullYear();
+const datePart = s => [MON.find(m => (s || '').toLowerCase().startsWith(m.toLowerCase())) || '', (/\d{4}/.exec(s || '') || [''])[0]];
+function dates(path, label, yearOnly) {
+  const [m, y] = datePart(get(path)), id = 'f-' + path.replace(/\./g, '-'), years = Array.from({ length: 60 }, (_, i) => String(NOW + (yearOnly ? 5 : 0) - i));
+  if (y && !years.includes(y)) years.push(y);
+  const opts = (list, on, first) => `<option value="">${first}</option>` + list.map(x => `<option ${x === on ? 'selected' : ''}>${x}</option>`).join('');
+  return `<div class="lab" role="group" aria-label="${label}">${label}<div class="two keep">${yearOnly ? '' : `<select id="${id}-m" data-date="${path}" data-part="m" aria-label="${label} month">${opts(MON, m, 'Month')}</select>`}<select id="${id}-y" data-date="${path}" data-part="y" aria-label="${label} year">${opts(years, y, 'Year')}</select></div></div>`;
+}
+const chip = (act, value, on, label = value) => `<button class="chip" data-act="${act}" data-v="${esc(value)}" aria-pressed="${!!on}">${esc(label)}</button>`;
+const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const langList = () => cv.langs.split(',').map(x => x.trim()).filter(Boolean);
+const certList = () => bulletsOf(cv.certs);
+const addForm = (form, label, hint) => `<form class="add" data-form="${form}"><label for="new-${form}">${label}${hint ? `<small>${hint}</small>` : ''}<input id="new-${form}" autocomplete="off"></label><button class="pill ghost">Add</button></form>`;
 
-const panels = {
-  job: () => `<h2 tabindex="-1">Which job is this for?</h2><p>Paste the whole ad. You'll get a list of what it asks for, and you can check your CV against it.</p>
-    <div class="grid">${field('job.title', 'Job title', { ph: 'As written in the ad' })}${field('job.company', 'Company')}${field('job.ad', 'Job ad', { rows: 13, full: true, ph: 'Paste the full job ad here' })}</div>
-    <div id="found"></div>${nav()}`,
-  details: () => `<h2 tabindex="-1">Your details</h2><p>Fill in what you have. Empty sections are left out of the PDF.</p>
-    <div class="grid">${field('me.name', 'Full name', { ac: 'name' })}${field('me.headline', 'Headline', { ph: 'The job title you want' })}${field('me.email', 'Email', { type: 'email', ac: 'email' })}${field('me.phone', 'Phone', { type: 'tel', ac: 'tel' })}${field('me.location', 'Town or city', { hint: '(no full address needed)' })}${field('me.links', 'Links', { ph: 'LinkedIn or portfolio' })}
-    ${field('me.summary', 'Summary', { rows: 4, full: true, hint: '2 or 3 sentences on who you are and what you bring' })}</div>
-    <fieldset><legend>Skills</legend><ul class="chips">${cv.skills.map((s, i) => `<li class="chip"><span>${esc(s)}</span><button data-act="unskill" data-i="${i}" aria-label="Remove ${esc(s)}">✕</button></li>`).join('')}</ul>
-      <form data-form="skill" class="row"><label for="new-skill" style="flex:1">Add skills <small>separate with commas</small><input id="new-skill" autocomplete="off"></label><button class="btn sm" style="align-self:end">Add</button></form></fieldset>
-    <fieldset><legend>Work experience</legend><p class="hint">Newest first. Volunteering counts too.</p>${cv.work.map((w, i) => `<div class="item">${top('work', i, cv.work.length, 'Job')}<div class="grid">${field(`work.${i}.title`, 'Job title')}${field(`work.${i}.org`, 'Employer')}${field(`work.${i}.place`, 'Place')}<label class="tick"><input type="checkbox" data-bind="work.${i}.now" data-redraw ${w.now ? 'checked' : ''}>I work here now</label>${field(`work.${i}.start`, 'Start', { ph: 'Mar 2022' })}${w.now ? '' : field(`work.${i}.end`, 'End', { ph: 'Aug 2024' })}${field(`work.${i}.bullets`, 'What you did', { rows: 5, full: true, hint: 'one point per line, with numbers where you can', ph: 'Trained 4 new starters on the till' })}</div></div>`).join('')}<button class="btn sm ghost" data-act="add" data-k="work">Add a job</button></fieldset>
-    <fieldset><legend>Education</legend>${cv.edu.map((e, i) => `<div class="item">${top('edu', i, cv.edu.length, 'Course')}<div class="grid">${field(`edu.${i}.course`, 'Course or qualification')}${field(`edu.${i}.school`, 'School, college or university')}${field(`edu.${i}.start`, 'Start', { ph: '2019' })}${field(`edu.${i}.end`, 'End', { ph: '2021' })}${field(`edu.${i}.notes`, 'Grade or details', { full: true })}</div></div>`).join('')}<button class="btn sm ghost" data-act="add" data-k="edu">Add a course</button></fieldset>
-    <fieldset><legend>Projects</legend><p class="hint">Useful if you have little work history, or for creative and tech jobs.</p>${cv.projects.map((p, i) => `<div class="item">${top('projects', i, cv.projects.length, 'Project')}<div class="grid">${field(`projects.${i}.name`, 'Project name')}${field(`projects.${i}.link`, 'Link')}${field(`projects.${i}.bullets`, 'What you did', { rows: 3, full: true, hint: 'one point per line' })}</div></div>`).join('')}<button class="btn sm ghost" data-act="add" data-k="projects">Add a project</button></fieldset>
-    <fieldset><legend>Anything else</legend><div class="grid">${field('certs', 'Certificates and licences', { rows: 3, full: true, hint: 'one per line' })}${field('langs', 'Languages', { full: true, ph: 'English (native), Polish (fluent)' })}</div></fieldset>${nav()}`,
-  tailor: () => `<h2 tabindex="-1">Tailor it to the job</h2><div id="match"></div><div id="ai"></div><div id="points"></div>${nav()}`,
-  download: () => `<h2 tabindex="-1">Check and download</h2>
-    <div class="grid"><label for="f-pages">Length<select id="f-pages" data-bind="opts.pages" data-num><option value="1">1 page</option><option value="2">Up to 2 pages</option></select></label><label for="f-paper">Paper<select id="f-paper" data-bind="opts.paper"><option value="A4">A4</option><option value="Letter">US Letter</option></select></label></div>
-    <button class="btn hot" data-act="save-pdf">Download PDF</button><div id="results"></div>
-    <fieldset><legend>Keep a copy</legend><p>Save a backup to edit this CV later or on another device. The file holds your personal details, so keep it private.</p><div class="row"><button class="btn sm ghost" data-act="backup">Save a backup</button><button class="btn sm ghost" data-act="open">Open a backup</button><input type="file" id="file" accept=".json,application/json" hidden></div></fieldset>${nav()}`,
+// "What did you do there?": tap a suggestion or type a line
+function duties(k, i, ideas, now) {
+  const rows = cv[k][i].bullets.split('\n'), have = rows.map(r => r.trim().toLowerCase());
+  return `<div class="lab">What did you do there?<small>Tap the ones that are true. You can change the words after.</small></div>
+    <div class="chips">${ideas.map(d => inTense(d, now)).map(d => `<button class="chip" data-act="duty" data-k="${k}" data-i="${i}" data-v="${esc(d)}" aria-pressed="${have.includes(d.toLowerCase())}">${esc(d)}</button>`).join('')}</div>
+    ${rows.map((r, j) => r || j || rows.length > 1 ? `<div class="duty"><div><textarea rows="1" id="d-${k}-${i}-${j}" data-duty="${k}.${i}.${j}" aria-label="Thing you did, number ${j + 1}">${esc(r)}</textarea><button class="txt" data-act="unduty" data-k="${k}" data-i="${i}" data-j="${j}" aria-label="Remove number ${j + 1}">✕</button></div><span class="tip">${esc(r.trim() ? bulletNote(r.trim()) : '')}</span></div>` : '').join('')}
+    <button class="txt" data-act="newduty" data-k="${k}" data-i="${i}">+ Write my own</button>`;
+}
+function entries(k, name, editor) {
+  return cv[k].map((x, i) => {
+    if (ui.open[k] === i) return `<div class="card">${editor(x, i)}<div class="row" style="margin-top:20px"><button class="pill ghost sm" data-act="close" data-k="${k}">Save this ${name}</button><button class="txt" data-act="del" data-k="${k}" data-i="${i}">Remove</button></div></div>`;
+    const a = x.title || x.course || x.name || `Untitled ${name}`, b = [x.org || x.school, [x.start, x.now ? 'now' : x.end].filter(Boolean).join(' to ')].filter(Boolean).join(', ');
+    return `<div class="card saved"><span><strong>${esc(a)}</strong><small>${esc(b)}</small></span><button class="txt" data-act="edit" data-k="${k}" data-i="${i}" aria-label="Edit ${esc(a)}">Edit</button></div>`;
+  }).join('');
+}
+const workEditor = (w, i) => `${field(`work.${i}.title`, 'What was your job called?', { hint: 'For example: Cashier' })}${field(`work.${i}.org`, 'Where did you work?', { hint: 'The name of the company or person' })}${field(`work.${i}.place`, 'Which town or city?')}
+  <div class="two">${dates(`work.${i}.start`, 'When did you start?')}${w.now ? '' : dates(`work.${i}.end`, 'When did you leave?')}</div><label class="tick"><input type="checkbox" id="now-${i}" data-now="${i}" ${w.now ? 'checked' : ''}>I still work here</label><div data-duties="${i}">${duties('work', i, dutiesFor(w.title), w.now)}</div>`;
+const projectEditor = (p, i) => `${field(`projects.${i}.name`, 'What was it?', { hint: 'For example: Volunteer at a soup kitchen, or School soccer captain' })}${duties('projects', i, ACTIVITY, false)}`;
+const eduEditor = (e, i) => `<div class="lab">What did you study?<small>Tap one, then change it if you need to.</small></div><div class="chips">${COURSES.map(c => `<button class="chip" data-act="course" data-i="${i}" data-v="${esc(c)}" aria-pressed="${same(e.course, c)}">${esc(c)}</button>`).join('')}</div>
+  ${field(`edu.${i}.course`, 'Name on the certificate', { hint: 'For example: Diploma in Marketing' })}${field(`edu.${i}.school`, 'School, college or university')}
+  <label class="tick"><input type="checkbox" id="study-${i}" data-study="${i}" ${e.end === 'Present' ? 'checked' : ''}>I'm still studying this</label>${e.end === 'Present' ? '' : dates(`edu.${i}.end`, 'What year did you finish?', true)}${field(`edu.${i}.notes`, 'Good marks or subjects?', { hint: 'Only if you want to show them' })}`;
+
+// ---- One question per screen ----
+const screens = {
+  you: () => `<h2 tabindex="-1">Hi! Who are you?</h2><p>Employers use this to contact you.</p>${field('me.name', 'Your full name', { ac: 'name' })}${field('me.phone', 'Your phone number', { type: 'tel', ac: 'tel' })}${field('me.email', 'Your email', { type: 'email', ac: 'email' })}${field('me.location', 'Your town or city', { hint: "You don't need to give your full address", ac: 'address-level2' })}`,
+  job: () => `<h2 tabindex="-1">What job do you want?</h2><p>Tap one or type your own.</p><div class="chips">${JOBS.map(j => chip('want', j, same(cv.job.title, j))).join('')}</div>${field('job.title', 'Job title')}
+    ${field('job.ad', 'Do you have the job advert?', { rows: 5, hint: "Copy and paste it here and we'll show you which skills it asks for. No advert? Leave it empty." })}${field('job.company', 'Which company is it?', { hint: 'Leave this empty if you want one CV for many jobs' })}`,
+  work: () => `<h2 tabindex="-1">Have you had a job before?</h2><p>Part-time, casual and family business work all count.</p><div class="pick"><button class="glass" data-act="worked" data-v="yes" aria-pressed="${cv.worked === 'yes'}">Yes, I have<small>Tell us where you worked</small></button><button class="glass" data-act="worked" data-v="no" aria-pressed="${cv.worked === 'no'}">Not yet<small>That's OK. We'll show other things you've done</small></button></div>
+    ${cv.worked === 'yes' ? `${entries('work', 'job', workEditor)}${ui.open.work < 0 ? '<button class="pill ghost" data-act="add" data-k="work">+ Add another job</button>' : ''}` : ''}
+    ${cv.worked === 'no' || cv.projects.length ? `<h3 style="margin-top:22px">Things you've done</h3><p class="help">Volunteering, school projects, sport, church or helping at home.</p>${entries('projects', 'activity', projectEditor)}${ui.open.projects < 0 ? '<button class="pill ghost" data-act="add" data-k="projects">+ Add something I did</button>' : ''}` : cv.worked === 'yes' && ui.open.work < 0 ? '<p style="margin-top:14px"><button class="txt" data-act="add" data-k="projects">+ Add volunteering or a project</button></p>' : ''}`,
+  school: () => `<h2 tabindex="-1">Where did you study?</h2><p>Start with your highest or latest one.</p>${entries('edu', 'course', eduEditor)}${ui.open.edu < 0 ? `<button class="pill ghost" data-act="add" data-k="edu">+ Add ${cv.edu.length ? 'another' : 'my school or course'}</button>` : ''}`,
+  skills: () => {
+    const ad = cv.job.ad.trim() ? compare(cv) : null, asked = ad ? ad.keys : [], has = s => cv.skills.some(x => same(x, s)), cap = s => s[0].toUpperCase() + s.slice(1);
+    const ideas = skillsFor(cv.job.title, ...cv.work.map(w => w.title)).filter(s => !asked.some(k => k.forms.some(f => same(f, s)))), shown = [...asked.flatMap(k => [k.name, ...k.forms]), ...ideas], own = cv.skills.filter(s => !shown.some(x => same(x, s)));
+    const askedChip = k => { const mine = cv.skills.find(s => [k.name, ...k.forms].some(f => same(f, s))); return chip('skill', mine || cap(k.name), !!mine); };
+    return `<h2 tabindex="-1">What are you good at?</h2><p>Tap every skill you really have. Try to pick at least 6. You have <strong>${cv.skills.length}</strong>.</p>
+      ${ad?.total ? `<h3>The job advert asks for</h3><div class="chips">${asked.map(askedChip).join('')}</div>` : ''}<h3>${ad?.total ? 'Other useful skills' : 'Ideas for you'}</h3><div class="chips">${ideas.map(s => chip('skill', s, has(s))).join('')}${own.map(s => chip('skill', s, true)).join('')}</div>${addForm('skill', 'Something else?', 'Type a skill, then tap Add')}`;
+  },
+  about: () => `<h2 tabindex="-1">Tell them about you</h2><p>This short part goes at the top of your CV. We can write it from your answers.</p><h3>Pick up to 3 words that describe you</h3><div class="chips">${WORDS.map(w => chip('word', w, ui.words.includes(w))).join('')}</div><button class="pill solid" data-act="write">${cv.me.summary.trim() ? 'Write it again' : 'Write it for me'}</button><div style="margin-top:26px">${field('me.summary', 'Your summary', { rows: 6, hint: 'Read it and change anything that isn\'t right' })}</div>`,
+  extras: () => `<h2 tabindex="-1">Anything else?</h2><p>These are optional. Skip anything you don't have.</p><h3>Languages you speak</h3><div class="chips">${[...new Set([...LANGS, ...langList()])].map(l => chip('lang', l, langList().some(x => same(x, l)))).join('')}</div>${addForm('lang', 'Another language?')}
+    <h3>Licences and certificates</h3><div class="chips">${[...new Set([...CERTS, ...certList()])].map(c => chip('cert', c, certList().some(x => same(x, c)))).join('')}</div>${addForm('cert', 'Another one?', 'For example: Code 10 licence')}${field('me.links', 'A link to your work', { hint: 'LinkedIn, a portfolio or a website' })}`,
+  finish: () => `<h2 tabindex="-1">${cv.me.name.trim() ? `Well done, ${esc(cv.me.name.trim().split(/\s+/)[0])}!` : 'Your CV'}</h2><p>Download it now, or fix a few things first to make it stronger.</p><button class="pill solid big" data-act="save-pdf">Download my CV</button>
+    <div id="checks" style="margin-top:30px"></div><div id="match"></div>
+    <details id="d-ai"><summary>Improve my wording with AI (optional)</summary><div id="ai"></div><div id="points"></div></details>
+    <details id="d-opt"><summary>Page size and length</summary><div class="two"><label for="f-pages">Longest it can be<select id="f-pages" data-bind="opts.pages" data-num><option value="1">1 page</option><option value="2">2 pages</option></select></label><label for="f-paper">Paper<select id="f-paper" data-bind="opts.paper"><option value="A4">A4 (most countries)</option><option value="Letter">Letter (USA)</option></select></label></div></details>
+    <details id="d-text"><summary>See the words a computer reads from it</summary><pre id="seen"></pre></details>
+    <details id="d-copy"><summary>Save a copy to edit later, or start again</summary><p class="help">Your CV is already saved in this browser. A backup file lets you move it to another phone or computer. It holds your personal details, so keep it private.</p><div class="row" style="margin-bottom:18px"><button class="pill ghost sm" data-act="backup">Save a backup</button><button class="pill ghost sm" data-act="open">Open a backup</button><button class="txt" data-act="wipe">Clear everything</button><input type="file" id="file" accept=".json,application/json" hidden></div></details>`,
 };
-function drawSteps() { $('#steps').innerHTML = STEPS.map(([k, n]) => `<li><button data-go="${k}" ${k === step ? 'aria-current="step"' : ''}>${n}</button></li>`).join(''); }
-function draw(focus) {
-  drawSteps(); $('#panel').innerHTML = panels[step]();
-  if (step === 'job') drawFound();
-  if (step === 'tailor') { drawMatch(); drawAi(); drawPoints(); }
-  if (step === 'download') { $('#f-pages').value = cv.opts.pages; $('#f-paper').value = cv.opts.paper; drawResults(); }
-  if (focus) { $('#builder').scrollIntoView(); $('#panel h2').focus({ preventScroll: true }); }
+function drawSteps() {
+  if (!step) return;
+  const i = STEPS.findIndex(s => s[0] === step); $('#where').textContent = `Step ${i + 1} of ${STEPS.length}`;
+  $('#steps').innerHTML = STEPS.map(([k, n], j) => `<li><button data-go="${k}" style="--n:${j}" class="${done[k]?.() ? 'done' : ''}" ${k === step ? 'aria-current="step"' : ''} aria-label="${n}${done[k]?.() ? ', filled in' : ''}">${n}</button></li>`).join('');
+  blob.set(false, progress());
 }
-function drawFound() {
-  if (!cv.job.ad.trim()) { $('#found').innerHTML = ''; return; }
-  const { reqs, keywords } = analyseAd(cv.job);
-  $('#found').innerHTML = `<h3>Found ${reqs.length} requirement${reqs.length === 1 ? '' : 's'} and ${keywords.length} keyword${keywords.length === 1 ? '' : 's'}</h3>` + (keywords.length ? `<ul class="chips">${keywords.map(k => `<li class="chip done"><span>${esc(k.name)}${k.nice ? ' (nice to have)' : ''}</span></li>`).join('')}</ul>` : '<p>Paste more of the ad, especially the part about skills and experience.</p>');
+function drawPanel() {
+  const open = [...document.querySelectorAll('#panel details[open]')].map(d => d.id);
+  $('#panel').innerHTML = (cv.example ? '<div class="card saved"><span><strong>This is an example</strong><small>Sam isn\'t a real person</small></span><button class="pill ghost sm" data-act="own">Make my own</button></div>' : '') + screens[step]();
+  for (const id of open) { const d = document.getElementById(id); if (d) d.open = true; }
+  if (step === 'finish') { $('#f-pages').value = cv.opts.pages; $('#f-paper').value = cv.opts.paper; drawChecks(); drawAi(); drawPoints(); }
 }
-function drawMatch() {
-  if (!cv.job.ad.trim()) { $('#match').innerHTML = '<p>Add a job ad first and this page will compare it with your CV.</p><button class="btn sm" data-go="job">Add the job ad</button>'; return; }
-  const c = compare(cv), miss = c.keys.filter(k => !k.here), here = c.keys.filter(k => k.here), n = { shown: 0, partly: 1, missing: 2 };
-  $('#match').innerHTML = `<div class="meter"><span class="big">${c.matched} of ${c.total}</span><div class="bar"><i style="width:${c.total ? c.matched / c.total * 100 : 0}%"></i></div><span></span><span>keywords from the ad are in your CV</span></div>
-    ${miss.length ? `<h3>Not in your CV yet</h3><p>Add only what's true. You may be asked about it at interview.</p><ul class="chips">${miss.map(k => `<li class="chip"><span>${esc(k.name)}${k.nice ? ' (nice to have)' : ''}</span><button data-act="hide" data-name="${esc(k.name)}" aria-label="Ignore ${esc(k.name)}">Ignore</button><button class="add" data-act="have" data-name="${esc(k.name)}" aria-label="I have ${esc(k.name)}, add it to my skills">I have this</button></li>`).join('')}</ul>` : c.total ? '<h3>Every keyword is covered</h3>' : ''}
-    ${here.length ? `<h3>Already there</h3><ul class="chips">${here.map(k => `<li class="chip done"><span>${esc(k.name)}</span></li>`).join('')}</ul>` : ''}
-    ${here.some(k => k.otherWord) ? `<p class="hint">You word these differently from the ad: ${here.filter(k => k.otherWord).map(k => esc(k.name)).join(', ')}. Using the ad's exact words is safer.</p>` : ''}
-    <form data-form="keyword" class="row" style="margin-bottom:22px"><label for="new-key" style="flex:1">Did it miss one?<input id="new-key" placeholder="A skill or tool from the ad" autocomplete="off"></label><button class="btn sm ghost" style="align-self:end">Add keyword</button></form>
-    ${c.reqs.length ? `<h3>What the ad asks for</h3><ul class="list">${[...c.reqs].sort((a, b) => a.nice - b.nice || n[b.state] - n[a.state]).map(r => `<li>${ICON[{ shown: 'ok', partly: 'part', missing: 'no' }[r.state]]}<span>${esc(r.text)}<small>${[r.nice ? 'Nice to have' : '', { shown: 'Your CV mentions this', partly: 'Your CV covers part of this', missing: 'Not shown in your CV' }[r.state], r.missing.length ? 'Missing: ' + r.missing.map(esc).join(', ') : '', r.verify ? 'Check this one yourself' : ''].filter(Boolean).join('. ')}</small></span></li>`).join('')}</ul>` : ''}`;
+// Redraw after a tap without losing the person's place
+function redraw() { const id = document.activeElement?.id, a = document.activeElement?.dataset || {}, key = a.act && `[data-act="${a.act}"]${a.v !== undefined ? `[data-v="${CSS.escape(a.v)}"]` : ''}`; drawPanel(); drawSteps(); (id && document.getElementById(id) || key && $('#panel').querySelector(key))?.focus({ preventScroll: true }); }
+function show(name) {
+  const before = STEPS.findIndex(s => s[0] === step), i = STEPS.findIndex(s => s[0] === name);
+  step = i < 0 ? '' : name; $('#home').hidden = !!step; $('#app').hidden = !step; document.body.classList.toggle('at-home', !step);
+  if (!step) { $('#start').textContent = anything() && !cv.example ? 'Carry on with my CV' : 'Make my CV'; blob.set(true, 0); return; }
+  for (const k in ui.open) ui.open[k] = -1;
+  if (step === 'work' && cv.worked === 'yes' && !cv.work.length) { cv.work.push(newWork()); ui.open.work = 0; }
+  drawPanel(); drawSteps();
+  const p = $('#panel'); p.classList.remove('in', 'back'); void p.offsetWidth; p.classList.add('in'); p.classList.toggle('back', i < before);
+  $('#foot').innerHTML = `${i ? `<button class="pill ghost" data-go="${STEPS[i - 1][0]}">Back</button>` : '<a class="pill ghost" href="#">Back</a>'}${i < STEPS.length - 1 ? `<button class="pill solid" data-go="${STEPS[i + 1][0]}">${step === 'extras' ? 'Finish' : 'Next'}</button>` : ''}`;
+  scrollTo({ top: 0, behavior: 'instant' }); if (before >= 0) $('#panel h2').focus({ preventScroll: true });
+  if (!pages) preview();
+}
+const route = () => { const h = location.hash.slice(1); $('#sheet').open && $('#sheet').close(); if (STEPS.some(s => s[0] === h)) { if (h !== step) show(h); } else { const was = step; show(''); if (h) document.getElementById(h)?.scrollIntoView(); else if (was) scrollTo({ top: 0, behavior: 'instant' }); } };
+const go = name => { if (location.hash.slice(1) === name) show(name); else location.hash = name; };
+
+function drawChecks() {
+  const el = $('#checks'); if (!el) return;
+  const checks = formatChecks(cv, pages, unsupported(cvText(cv) + cv.me.location + cv.me.links)), bad = checks.filter(c => !c.ok), good = checks.filter(c => c.ok), li = c => `<li>${mark(c.ok)}<span>${esc(c.text)}</span>${!c.ok && c.step ? `<button class="txt" data-go="${c.step}" aria-label="Fix: ${esc(c.text)}">Fix</button>` : ''}</li>`;
+  const open = $('#d-good')?.open;
+  el.innerHTML = `<h3>${bad.length ? `${bad.length} way${bad.length > 1 ? 's' : ''} to make it stronger` : 'Everything looks good'}</h3><div class="meter" role="img" aria-label="${good.length} of ${checks.length} checks done"><i style="width:${good.length / checks.length * 100}%"></i></div>${bad.length ? `<ul class="list">${bad.map(li).join('')}</ul>` : ''}<details id="d-good" ${open ? 'open' : ''}><summary>${good.length} thing${good.length === 1 ? '' : 's'} already done</summary><ul class="list">${good.map(li).join('')}</ul></details>`;
+  $('#seen').textContent = pdfText;
+  const m = $('#match'); if (!cv.job.ad.trim()) { m.innerHTML = ''; return; }
+  const c = compare(cv), mo = $('#d-match')?.open;
+  m.innerHTML = `<details id="d-match" ${mo ? 'open' : ''}><summary>You match ${c.matched} of ${c.total} skills in the job advert</summary><ul class="list">${c.reqs.map(r => `<li>${mark(r.state === 'shown')}<span>${esc(r.text)}<small>${[r.nice ? 'Nice to have' : '', { shown: 'On your CV', partly: 'Partly on your CV', missing: 'Not on your CV yet' }[r.state], r.verify ? 'Check that this is true for you' : ''].filter(Boolean).join('. ')}</small></span></li>`).join('')}</ul><p class="help">Only add what's true. <button class="txt" data-go="skills">Change my skills</button></p></details>`;
 }
 function drawAi() {
-  const el = $('#ai'); if (!el) return;
-  const m = ai.MODELS[bot.size];
-  const body = bot.gpu === null ? '<p>Checking whether this device can run it.</p>' : !bot.gpu ? "<p>This browser or device can't run the AI helper. Try an up-to-date Chrome, Edge or Safari on a computer. Everything else here works without it.</p>"
-    : bot.state === 'loading' ? `<div class="bar"><i style="width:${bot.progress * 100}%"></i></div><p role="status">${Math.round(bot.progress * 100)}% ready. You can keep editing while it sets up.</p><button class="btn sm ghost" data-act="ai-stop">Cancel</button>`
-    : bot.state === 'on' ? `<p>Ready. Every suggestion waits for your OK, so nothing changes by itself.</p><div class="row">${[['points', 'Improve my bullet points'], ['summary', 'Write my summary'], ['keywords', 'Look for more keywords']].map(([k, t]) => `<button class="btn sm ${k === 'points' ? 'hot' : 'ghost'}" data-act="ai-${k}" ${bot.busy ? 'disabled' : ''}>${t}</button>`).join('')}</div>${bot.busy ? `<p role="status" style="margin-top:12px">${esc(bot.busy)}</p>` : ''}${suggestion('summary')}<p style="margin:14px 0 0"><button class="x" style="color:#fff;text-align:left" data-act="ai-remove" ${bot.busy ? 'disabled' : ''}>Remove the AI from this device</button></p>`
-    : `<p>It rewords your bullet points and drafts your summary on your own device, so your CV isn't uploaded. The first time, it downloads about ${m.mb} MB. Use Wi-Fi.</p>${bot.text ? `<p role="alert">${esc(bot.text)}</p>` : ''}<label for="ai-size">Version<select id="ai-size">${Object.entries(ai.MODELS).map(([k, x]) => `<option value="${k}" ${k === bot.size ? 'selected' : ''}>${x.label} (${x.mb} MB)</option>`).join('')}</select></label><button class="btn hot" data-act="ai-on">Turn on AI help</button>`;
-  el.innerHTML = `<div class="ai"><h3>AI writing help (optional)</h3>${body}</div>`;
+  const el = $('#ai'); if (!el) return; const m = ai.MODELS[bot.size];
+  el.innerHTML = bot.gpu === null ? '<p>Checking your device.</p>' : !bot.gpu ? "<p class=\"help\">This device or browser can't run the AI helper. You don't need it: everything else works.</p>"
+    : bot.state === 'loading' ? `<div class="meter"><i style="width:${bot.progress * 100}%"></i></div><p role="status">${Math.round(bot.progress * 100)}% ready</p><button class="pill ghost sm" data-act="ai-stop">Cancel</button>`
+    : bot.state === 'on' ? `<p>Ready. Nothing changes until you say so.</p><div class="row"><button class="pill solid sm" data-act="ai-points" ${bot.busy ? 'disabled' : ''}>Improve my job points</button><button class="pill ghost sm" data-act="ai-summary" ${bot.busy ? 'disabled' : ''}>Improve my summary</button></div>${bot.busy ? `<p role="status" style="margin-top:14px">${esc(bot.busy)}</p>` : ''}${suggestion('summary')}<p><button class="txt" data-act="ai-remove" ${bot.busy ? 'disabled' : ''}>Delete the AI from this device</button></p>`
+    : `<p class="help">The AI runs on your own device, so your CV isn't uploaded. The first time, it downloads about <strong>${m.mb} MB</strong>, so use Wi-Fi, not mobile data.</p>${bot.text ? `<p role="alert">${esc(bot.text)}</p>` : ''}<label for="ai-size">Size<select id="ai-size">${Object.entries(ai.MODELS).map(([k, x]) => `<option value="${k}" ${k === bot.size ? 'selected' : ''}>${x.label} (${x.mb} MB)</option>`).join('')}</select></label><button class="pill ghost" data-act="ai-on">Turn on the AI helper</button>`;
 }
 function suggestion(key) {
   const s = bot.sug[key]; if (!s) return '';
-  if (s.text) return `<div class="sug" style="color:var(--ink)"><p style="color:inherit"><strong>Suggestion:</strong> ${esc(s.text)}</p><div class="row"><button class="btn sm" data-act="use" data-key="${key}">Use this</button><button class="btn sm ghost" data-act="keep" data-key="${key}">Keep mine</button></div></div>`;
-  return `<div class="sug" style="color:var(--ink)"><p style="color:inherit;margin:0">${s.same ? 'The AI had no better version of this one.' : `No suggestion. The AI ${s.refused?.length ? `added something you didn't write (${esc(s.refused.join(', '))})` : "didn't keep to your facts"}, so its version was thrown away.`}</p></div>`;
+  if (s.text) return `<div class="sug"><p><strong>Try this:</strong> ${esc(s.text)}</p><div class="row"><button class="pill solid sm" data-act="use" data-key="${key}">Use this</button><button class="pill ghost sm" data-act="keep" data-key="${key}">Keep mine</button></div></div>`;
+  return `<div class="sug"><p style="margin:0">${s.same ? 'Yours is already good.' : `Yours is safer. The AI ${s.refused?.length ? `added something you didn't write (${esc(s.refused.join(', '))})` : "changed your facts"}, so we threw its version away.`}</p></div>`;
 }
 function drawPoints() {
-  const el = $('#points'); if (!el) return;
-  const rows = cv.work.flatMap((w, i) => bulletsOf(w.bullets).map((b, j) => ({ w, b, key: `${i}:${j}` })));
-  el.innerHTML = rows.length ? `<h3>Your bullet points</h3><ul class="list">${rows.map(r => { const note = bulletNote(r.b); return `<li>${ICON[note ? 'no' : 'ok']}<div>${esc(r.b)}<small>${esc([r.w.title, r.w.org].filter(Boolean).join(', '))}</small>${note ? `<span class="warn">${esc(note)}</span>` : ''}${suggestion(r.key)}${bot.state === 'on' && !bot.sug[r.key] ? `<div><button class="x" style="padding:0;text-decoration:underline" data-act="ai-one" data-key="${r.key}" ${bot.busy ? 'disabled' : ''}>Suggest a rewrite</button></div>` : ''}</div></li>`; }).join('')}</ul>` : '';
-}
-function drawResults() {
-  const el = $('#results'); if (!el) return;
-  const all = cvText(cv) + [cv.me.location, cv.me.links].join(''), checks = formatChecks(cv, pages, unsupported(all)), bad = checks.filter(c => !c.ok), open = $('#seen')?.open;
-  el.innerHTML = `<h3 style="margin-top:26px">${bad.length ? `${bad.length} thing${bad.length > 1 ? 's' : ''} to look at` : 'All checks passed'}</h3><ul class="list">${[...bad, ...checks.filter(c => c.ok)].map(c => `<li>${ICON[c.ok ? 'ok' : 'no']}<span>${esc(c.text)}${!c.ok && c.step ? ` <button class="x" style="text-decoration:underline" data-go="${c.step}">Fix</button>` : ''}</span></li>`).join('')}</ul>
-    <details id="seen" ${open ? 'open' : ''}><summary>See the text that software reads from your PDF</summary><pre>${esc(pdfText)}</pre></details>`;
+  const el = $('#points'); if (!el || bot.state !== 'on') { if (el) el.innerHTML = ''; return; }
+  el.innerHTML = `<ul class="list">${cv.work.flatMap((w, i) => bulletsOf(w.bullets).map((b, j) => bot.sug[`${i}:${j}`] ? `<li style="display:block">${esc(b)}${suggestion(`${i}:${j}`)}</li>` : '')).join('')}</ul>`;
 }
 
-// ---- Actions ----
-const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
-const addSkill = s => { s = s.trim(); if (s && !cv.skills.some(x => x.toLowerCase() === s.toLowerCase())) cv.skills.push(s); };
-const hasWork = () => !!(cv.me.name || cv.me.email || cv.job.ad || cv.skills.length || cv.work.some(w => w.title || w.bullets));
-const redrawAi = () => { if (step === 'tailor') { drawAi(); drawPoints(); } };
+// ---- Taps ----
+const saveFile = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
+const addSkill = s => { s = s.trim(); if (s && !cv.skills.some(x => same(x, s))) cv.skills.push(s); };
+const flip = (list, v) => list.some(x => same(x, v)) ? list.filter(x => !same(x, v)) : [...list, v];
+const redrawAi = () => { if (step === 'finish') { drawAi(); drawPoints(); } };
 const bulletAt = key => { const [i, j] = key.split(':').map(Number); return { w: cv.work[i], j, text: bulletsOf(cv.work[i]?.bullets || '')[j] }; };
 async function think(msg, fn) {
   if (bot.busy) return; bot.busy = msg; redrawAi();
-  try { await fn(); } catch (e) { console.error(e); toast('The AI stopped: ' + e.message); if (/lost|device|memory|dispos/i.test(e.message)) { ai.stop(); bot.state = 'off'; bot.text = 'It ran out of memory. Try the lighter version.'; } }
+  try { await fn(); } catch (e) { console.error(e); toast('The AI stopped. Please try again.'); if (/lost|device|memory|dispos/i.test(e.message)) { ai.stop(); bot.state = 'off'; bot.text = 'It ran out of memory. Try the smaller size.'; } }
   bot.busy = ''; redrawAi();
 }
 async function rewrite(key) { const { w, text } = bulletAt(key); if (!text) return; const r = await ai.rewriteBullet(cv, w, text); if (bulletAt(key).text === text) bot.sug[key] = { ...r, from: text }; }
+const focusFirst = k => { const e = $(`#panel [data-bind^="${k}.${ui.open[k]}."]`); e?.closest('.card').scrollIntoView({ block: 'start' }); e?.focus({ preventScroll: true }); };
+const tidyEntry = x => { if ('bullets' in x) x.bullets = x.bullets.split('\n').map(s => s.trim()).filter(Boolean).join('\n'); };
 const acts = {
-  start() {},
-  sample() { if (hasWork() && !confirm('Replace what you have entered with a made-up example?')) return; cv = sample(); bot.sug = {}; step = 'tailor'; changed(); draw(true); toast('This is a made-up person. Use Clear my details to start your own.'); },
-  wipe() { if (!confirm('Delete your CV from this browser? This cannot be undone unless you saved a backup.')) return; cv = blank(); bot.sug = {}; step = 'job'; changed(); localStorage.removeItem(KEY); draw(true); toast('Your details are cleared.'); },
-  add(d) { cv[d.k].push({ work: newWork, edu: newEdu, projects: newProject }[d.k]()); bot.sug = {}; changed(); draw(); $(`[data-bind^="${d.k}.${cv[d.k].length - 1}."]`)?.focus(); },
-  del(d) { const x = cv[d.k][d.i]; if (Object.values(x).some(v => v && v !== true) && !confirm('Remove this entry?')) return; cv[d.k].splice(d.i, 1); bot.sug = {}; changed(); draw(); },
-  up(d) { const a = cv[d.k], i = +d.i; [a[i - 1], a[i]] = [a[i], a[i - 1]]; bot.sug = {}; changed(); draw(); },
-  down(d) { const a = cv[d.k], i = +d.i; [a[i + 1], a[i]] = [a[i], a[i + 1]]; bot.sug = {}; changed(); draw(); },
-  unskill(d) { cv.skills.splice(d.i, 1); changed(); draw(); $('#new-skill').focus(); },
-  have(d) { addSkill(d.name[0].toUpperCase() + d.name.slice(1)); changed(); drawMatch(); toast(`${d.name} added to your skills.`); },
-  hide(d) { cv.job.extra = cv.job.extra.filter(x => x.toLowerCase() !== d.name.toLowerCase()); cv.job.hidden.push(d.name); changed(); drawMatch(); },
-  async 'save-pdf'() { clearTimeout(timer); await preview(); if (pdf) { save(pdf, fileName(cv)); toast('Your PDF is downloading.'); } else toast("The PDF couldn't be made. Reload the page and try again."); },
-  backup() { save(new Blob([JSON.stringify(cv, null, 2)], { type: 'application/json' }), fileName(cv).replace(/\.pdf$/, '-backup.json')); },
+  sample() { if (anything() && !cv.example && !confirm('This replaces what you typed with a made-up example. Continue?')) return; cv = { ...sample(), example: true }; bot.sug = {}; ui.words = []; changed(); go('finish'); toast('This is a made-up person'); },
+  wipe() { if (!confirm('Delete your CV from this browser? You can\'t undo this.')) return; cv = blank(); bot.sug = {}; ui.words = []; changed(); try { localStorage.removeItem(KEY); } catch { /* nothing saved */ } if (step) go('you'); else show(''); toast('Your details are cleared'); },
+  own() { const same = JSON.stringify(cv) === JSON.stringify({ ...sample(), example: true }); if (!same && !confirm('Clear the example and start your own CV?')) return; cv = blank(); bot.sug = {}; ui.words = []; changed(); go('you'); },
+  see() { $('#slot2').append($('#pages')); $('#sheet').showModal(); }, unsee() { $('#sheet').close(); },
+  want(d) { cv.job.title = d.v; changed(); redraw(); },
+  worked(d) { cv.worked = d.v; const k = d.v === 'yes' ? 'work' : 'projects'; if (!cv[k].length) { cv[k].push(k === 'work' ? newWork() : newProject()); ui.open[k] = 0; } changed(); redraw(); if (ui.open[k] >= 0) focusFirst(k); },
+  add(d) { for (const x of cv[d.k]) tidyEntry(x); cv[d.k].push({ work: newWork, edu: newEdu, projects: newProject }[d.k]()); ui.open[d.k] = cv[d.k].length - 1; changed(); redraw(); focusFirst(d.k); },
+  edit(d) { ui.open[d.k] = +d.i; redraw(); focusFirst(d.k); },
+  close(d) { const x = cv[d.k][ui.open[d.k]]; tidyEntry(x); if (!Object.values(x).some(v => v && v !== true)) cv[d.k].splice(ui.open[d.k], 1); ui.open[d.k] = -1; changed(); redraw(); $('#panel h2').focus(); $('#panel').scrollIntoView({ block: 'start' }); },
+  del(d) { if (Object.values(cv[d.k][d.i]).some(v => v && v !== true) && !confirm('Remove this?')) return; cv[d.k].splice(d.i, 1); ui.open[d.k] = -1; bot.sug = {}; changed(); redraw(); },
+  duty(d) { const x = cv[d.k][d.i]; x.bullets = flip(x.bullets.split('\n').filter(s => s.trim()), d.v).join('\n'); bot.sug = {}; changed(); redraw(); },
+  newduty(d) { const x = cv[d.k][d.i]; x.bullets = [...x.bullets.split('\n').filter(s => s.trim()), ''].join('\n') || '\n'; redraw(); [...document.querySelectorAll('[data-duty]')].at(-1)?.focus(); },
+  unduty(d) { const x = cv[d.k][d.i], r = x.bullets.split('\n'); r.splice(d.j, 1); x.bullets = r.join('\n'); bot.sug = {}; changed(); redraw(); },
+  course(d) { cv.edu[d.i].course = d.v; changed(); redraw(); },
+  skill(d) { cv.skills = flip(cv.skills, d.v); changed(); redraw(); },
+  word(d) { if (!ui.words.includes(d.v) && ui.words.length >= 3) return toast('You can pick 3. Tap one to remove it first.'); ui.words = flip(ui.words, d.v); redraw(); },
+  write() { if (cv.me.summary.trim() && !confirm('Replace the summary you have now?')) return; cv.me.summary = summarise(cv, ui.words); changed(); redraw(); $('#f-me-summary').scrollIntoView({ block: 'center' }); toast('Done. Please read it and check that it\'s right.'); },
+  lang(d) { cv.langs = flip(langList(), d.v).join(', '); changed(); redraw(); },
+  cert(d) { cv.certs = flip(certList(), d.v).join('\n'); changed(); redraw(); },
+  async 'save-pdf'() { clearTimeout(timer); const ok = await preview(); if (ok && pdf) { saveFile(pdf, fileName(cv)); toast('Your CV is downloading'); } else toast("That didn't work. Reload the page and try again."); },
+  backup() { saveFile(new Blob([JSON.stringify(cv, null, 2)], { type: 'application/json' }), fileName(cv).replace(/\.pdf$/, '-backup.json')); },
   open() { $('#file').click(); },
   async 'ai-on'() {
     bot.state = 'loading'; bot.progress = 0; bot.text = ''; drawAi(); let last = 0;
-    try { await ai.load(bot.size, p => { bot.progress = p; if (Date.now() - last > 300) { last = Date.now(); if (step === 'tailor') drawAi(); } }); bot.state = 'on'; toast('AI help is ready.'); }
-    catch (e) { ai.stop(); bot.state = 'off'; if (e.message !== 'Stopped') { console.error(e); bot.text = "It couldn't start. Check your connection and free disk space, or try the lighter version."; } }
+    try { await ai.load(bot.size, p => { bot.progress = p; if (Date.now() - last > 300) { last = Date.now(); if (bot.state === 'loading') drawAi(); } }); bot.state = 'on'; toast('The AI helper is ready'); }
+    catch (e) { ai.stop(); bot.state = 'off'; if (e.message !== 'Stopped') { console.error(e); bot.text = "It couldn't start. Check your internet and free space, or try the smaller size."; } }
     redrawAi();
   },
   'ai-stop'() { ai.stop(); },
-  'ai-remove': () => think('Removing the AI files', async () => { await ai.remove(bot.size); ai.stop(); bot.state = 'off'; bot.sug = {}; toast('The AI files are deleted from this device.'); }),
-  'ai-one': d => think('Rewriting', () => rewrite(d.key)),
-  'ai-points': () => think('Rewriting your bullet points', async () => {
-    const keys = cv.work.flatMap((w, i) => bulletsOf(w.bullets).map((_, j) => `${i}:${j}`));
-    for (const [n, k] of keys.entries()) { if (bot.sug[k]) continue; bot.busy = `Working on ${n + 1} of ${keys.length}`; redrawAi(); await rewrite(k); }
-  }),
+  'ai-remove': () => think('Deleting the AI files', async () => { await ai.remove(bot.size); ai.stop(); bot.state = 'off'; bot.sug = {}; toast('The AI is deleted from this device'); }),
+  'ai-points': () => think('Reading your job points', async () => { const keys = cv.work.flatMap((w, i) => bulletsOf(w.bullets).map((_, j) => `${i}:${j}`)); for (const [n, k] of keys.entries()) { if (bot.sug[k]) continue; bot.busy = `Working on ${n + 1} of ${keys.length}`; redrawAi(); await rewrite(k); } }),
   'ai-summary': () => think('Writing your summary', async () => { bot.sug.summary = await ai.writeSummary(cv); }),
-  'ai-keywords': () => think('Reading the ad', async () => { const k = cv.job.ad.trim() ? await ai.moreKeywords(cv) : []; cv.job.extra.push(...k); if (k.length) changed(); if (step === 'tailor') drawMatch(); toast(k.length ? `Added: ${k.join(', ')}` : 'No more keywords found.'); }),
   use(d) {
     const s = bot.sug[d.key]; delete bot.sug[d.key];
     if (d.key === 'summary') cv.me.summary = s.text;
-    else { const { w, j, text } = bulletAt(d.key); if (text !== s.from) { toast('That line has changed, so ask for a new suggestion.'); return redrawAi(); } const b = bulletsOf(w.bullets); b[j] = s.text; w.bullets = b.join('\n'); }
-    changed(); drawMatch(); redrawAi();
+    else { const { w, j, text } = bulletAt(d.key); if (text !== s.from) return redrawAi(); const b = bulletsOf(w.bullets); b[j] = s.text; w.bullets = b.join('\n'); }
+    changed(); redrawAi(); toast('Changed');
   },
   keep(d) { delete bot.sug[d.key]; redrawAi(); },
 };
 document.addEventListener('click', e => {
+  if (cv.example && e.target.closest('a[href="#you"]')) { e.preventDefault(); return acts.own(); }
   const b = e.target.closest('[data-go],[data-act]'); if (!b || b.disabled) return;
-  if (b.dataset.go) { step = b.dataset.go; draw(true); } else acts[b.dataset.act](b.dataset);
+  if (b.dataset.go) go(b.dataset.go); else acts[b.dataset.act](b.dataset);
 });
-let adTimer;
+$('#sheet').addEventListener('close', () => $('#slot').append($('#pages')));
 document.addEventListener('input', e => {
-  const t = e.target, p = t.dataset.bind;
+  const t = e.target, d = t.dataset;
   if (t.id === 'ai-size') { bot.size = t.value; return drawAi(); }
-  if (!p) return;
-  set(p, t.type === 'checkbox' ? t.checked : 'num' in t.dataset ? +t.value : t.value);
-  if (p === 'job.ad') { cv.job.hidden = []; cv.job.extra = []; }
-  if (p.endsWith('.bullets')) bot.sug = {};
+  if (d.duty) { const [k, i, j] = d.duty.split('.'), r = cv[k][i].bullets.split('\n'); if (t.value.includes('\n')) t.value = t.value.replace(/\s*\n\s*/g, ' '); r[j] = t.value; cv[k][i].bullets = r.join('\n'); bot.sug = {}; return changed(); }
+  if (d.now) {
+    const w = cv.work[d.now], was = dutiesFor(w.title); w.now = t.checked;
+    // Suggestions already tapped switch between "Served" and "Serve"
+    w.bullets = w.bullets.split('\n').map(b => { const m = was.find(x => inTense(x, !w.now) === b); return m ? inTense(m, w.now) : b; }).join('\n');
+    changed(); return redraw();
+  }
+  if (d.study) { cv.edu[d.study].end = t.checked ? 'Present' : ''; changed(); return redraw(); }
+  if (d.date) { const p = datePart(get(d.date)), g = t.closest('.two'), m = g.querySelector('[data-part=m]')?.value ?? p[0], y = g.querySelector('[data-part=y]').value; set(d.date, [m, y].filter(Boolean).join(' ')); return changed(); }
+  if (!d.bind) return;
+  set(d.bind, 'num' in d ? +t.value : t.value); if (d.bind === 'job.ad') { cv.job.hidden = []; cv.job.extra = []; }
   changed();
-  if ('redraw' in t.dataset) { draw(); $(`[data-bind="${p}"]`).focus(); }
-  if (step === 'job') { clearTimeout(adTimer); adTimer = setTimeout(() => step === 'job' && drawFound(), 300); }
+});
+// Checks that wait until the person has finished typing
+document.addEventListener('change', async e => {
+  const t = e.target, d = t.dataset;
+  if (d.duty) { t.closest('.duty').querySelector('.tip').textContent = t.value.trim() ? bulletNote(t.value.trim()) : ''; return; }
+  if (/^work\.\d+\.title$/.test(d.bind || '')) { const i = +d.bind.split('.')[1]; $(`[data-duties="${i}"]`).innerHTML = duties('work', i, dutiesFor(t.value), cv.work[i].now); return; }
+  if (d.bind === 'me.email') t.closest('label').querySelector('.err').textContent = t.value.trim() && !/^\S+@\S+\.\S{2,}$/.test(t.value.trim()) ? 'That doesn\'t look finished. It should look like name@gmail.com' : '';
+  if (d.bind === 'me.phone') t.closest('label').querySelector('.err').textContent = t.value.trim() && (t.value.match(/\d/g) || []).length < 7 ? 'That number looks too short' : '';
+  if (t.id !== 'file' || !t.files[0]) return;
+  try { const o = JSON.parse(await t.files[0].text()); if (!o?.me || !Array.isArray(o.work)) throw 0; if (anything() && !confirm('Replace what is here with this backup?')) return; cv = restore(o); bot.sug = {}; changed(); show('finish'); toast('Your backup is open'); }
+  catch { toast("That file isn't a backup from this site"); }
 });
 document.addEventListener('submit', e => {
-  e.preventDefault(); const i = e.target.querySelector('input'), v = i.value.trim(); if (!v) return;
-  if (e.target.dataset.form === 'skill') { v.split(/[,\n]/).forEach(addSkill); changed(); draw(); $('#new-skill').focus(); }
-  else { cv.job.hidden = cv.job.hidden.filter(x => x.toLowerCase() !== v.toLowerCase()); if (!cv.job.extra.includes(v)) cv.job.extra.push(v); changed(); drawMatch(); $('#new-key').focus(); }
+  e.preventDefault(); const f = e.target.dataset.form, i = e.target.querySelector('input'), v = i.value.trim(); if (!v) return;
+  if (f === 'skill') v.split(',').forEach(addSkill); else if (f === 'lang') { if (!langList().some(x => same(x, v))) cv.langs = [...langList(), v].join(', '); } else if (!certList().some(x => same(x, v))) cv.certs = [...certList(), v].join('\n');
+  changed(); redraw(); $(`#new-${f}`).focus();
 });
-document.addEventListener('change', async e => {
-  if (e.target.id !== 'file' || !e.target.files[0]) return;
-  try { const o = JSON.parse(await e.target.files[0].text()); if (!o?.me || !Array.isArray(o.work)) throw 0; if (hasWork() && !confirm('Replace what is here with this backup?')) return; cv = restore(o); bot.sug = {}; changed(); draw(true); toast('Backup opened.'); }
-  catch { toast("That file isn't a backup from this site."); }
-});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset?.duty) { e.preventDefault(); const [k, i] = e.target.dataset.duty.split('.'); acts.newduty({ k, i }); } });
+// Cards lean towards the mouse
+document.addEventListener('pointermove', e => { const c = e.pointerType === 'mouse' && e.target.closest?.('.tilt'); if (!c) return; const r = c.getBoundingClientRect(); c.style.setProperty('--x', ((e.clientX - r.left) / r.width * 2 - 1).toFixed(2)); c.style.setProperty('--y', ((e.clientY - r.top) / r.height * 2 - 1).toFixed(2)); }, { passive: true });
+document.addEventListener('pointerout', e => { const c = e.target.closest?.('.tilt'); if (c && !c.contains(e.relatedTarget)) { c.style.setProperty('--x', 0); c.style.setProperty('--y', 0); } });
+addEventListener('hashchange', route);
 ai.support().then(s => { bot.gpu = s.ok; redrawAi(); });
-draw(); schedule();
+route();

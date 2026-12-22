@@ -50,3 +50,18 @@ test('perks are not read as skills, and a salary line does not hide the rest', (
   const k = analyseAd({ ...sample().job, ad: 'Full time, salary negotiable\nYou must have experience with Python.\nBenefits:\n- Free Excel training' }).keywords.map(x => x.name);
   assert.deepEqual(k, ['Python']);
 });
+import { dutiesFor, inTense, skillsFor, JOBS } from '../js/ideas.js';
+import { months, summarise } from '../js/summary.js';
+test('every tappable suggestion reads well in both tenses and passes our own wording check', () => {
+  for (const j of [...JOBS, 'Chef', 'Nurse', 'Teacher', 'Web Developer', 'Social Media Manager', 'Sales Rep', 'Warehouse Picker', 'Shift Supervisor', 'Astronaut'])
+    for (const d of dutiesFor(j)) for (const now of [true, false]) { const t = inTense(d, now); assert.doesNotMatch(t, /[{}/]/); assert.equal(bulletNote(t).replace(/^Very short.*/, ''), '', j + ': ' + t); }
+  assert(skillsFor('Cashier').includes('Cash handling'));
+});
+test('summary uses only what was entered', () => {
+  const cv = sample(), t = summarise(cv, ['Reliable', 'Friendly', 'Calm under pressure'], new Date(2026, 11, 22));
+  assert.match(t, /^Reliable and friendly retail assistant with 5 years of work experience, most recently at Harbour Homeware\. Known for being calm under pressure\./);
+  assert.deepEqual(invented(t.replace('5 years', ''), JSON.stringify(cv)), []);
+  assert.equal(months([{ start: 'Jan 2020', end: 'Jan 2021' }, { start: 'Jun 2020', end: 'Jan 2021' }]), 12);
+  const b = blank(); b.job.title = 'IT Technician'; b.edu = [{ course: 'Matric / Grade 12', school: 'Hill High', start: '', end: '2024', notes: '' }];
+  assert.match(summarise(b, []), /^Job seeker who has completed Matric \/ Grade 12 at Hill High\. Looking for a role as an IT technician/);
+});

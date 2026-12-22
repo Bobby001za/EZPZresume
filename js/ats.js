@@ -147,14 +147,14 @@ export function compare(cv) {
   return { keys, reqs: list, matched: keys.filter(k => k.here).length, total: keys.length };
 }
 
-const VERBS = new Set(('achieved acted adapted addressed administered advised analysed analyzed answered applied arranged assembled assessed assisted audited automated balanced booked boosted briefed budgeted built calculated cared carried cashed checked cleaned closed coached collaborated collected communicated completed composed conducted configured converted cooked coordinated created cut dealt decreased delivered demonstrated deployed designed developed devised diagnosed directed distributed documented doubled drafted drove earned edited educated enabled encouraged enforced engineered ensured established evaluated exceeded expanded filed fixed followed forecast founded gained generated greeted grew guided handled headed helped hired hosted identified implemented improved increased influenced initiated inspected installed introduced investigated kept launched led liaised listened loaded logged maintained managed marketed measured mentored met migrated modelled modeled monitored moved negotiated offered opened operated optimised optimized ordered organised organized oversaw packed participated performed persuaded picked planned prepared presented prevented priced prioritised prioritized processed produced programmed promoted proposed provided published raised ran ranked reached received reconciled recorded recruited redesigned reduced refactored repaired replaced replenished reported represented researched resolved responded restocked restructured reviewed revised saved scheduled secured selected served set shaped shipped simplified sold solved sourced staffed started streamlined strengthened studied supervised supplied supported taught tested tracked trained transformed translated treated trimmed tripled troubleshot tutored unloaded updated upgraded used volunteered welcomed won worked wrote took gave brought chose spoke caught held paid put sent swept sorted fed made won hit rose set drew flew taught sewed grew').split(' '));
-const NOW_VERB = /^(achieve|act|administer|advise|analy[sz]e|answer|arrange|assist|audit|build|care|check|clean|coach|collaborate|communicate|conduct|coordinate|create|deliver|design|develop|direct|drive|edit|ensure|evaluate|generate|guide|handle|help|identify|implement|improve|increase|install|lead|liaise|maintain|manage|mentor|monitor|negotiate|operate|organi[sz]e|oversee|pack|pick|plan|prepare|present|process|produce|provide|recruit|reduce|repair|report|research|resolve|review|run|schedule|sell|serve|solve|supervise|support|teach|test|train|translate|troubleshoot|update|welcome|work|write)s?$/;
-const WEAK = /^(responsible for|duties included?|worked on|helped (to |with )?|tasked with|in charge of|was |i )/i;
+const VERBS = new Set(('achieved acted adapted addressed administered advised analysed analyzed answered applied arranged assembled assessed assisted audited automated balanced booked boosted briefed budgeted built calculated cared carried cashed checked cleaned closed coached collaborated collected communicated completed composed conducted configured converted cooked coordinated created cut dealt decreased delivered demonstrated deployed designed developed devised diagnosed directed distributed documented doubled drafted drove earned edited educated enabled encouraged enforced engineered ensured established evaluated exceeded expanded filed fixed followed forecast founded gained generated greeted grew guided handled headed helped hired hosted identified implemented improved increased influenced initiated inspected installed introduced investigated kept launched led liaised listened loaded logged maintained managed marketed measured mentored met migrated modelled modeled monitored moved negotiated offered opened operated optimised optimized ordered organised organized oversaw packed participated performed persuaded picked planned prepared presented prevented priced prioritised prioritized processed produced programmed promoted proposed provided published raised ran ranked reached received reconciled recorded recruited redesigned reduced refactored repaired replaced replenished reported represented researched resolved responded restocked restructured reviewed revised saved scheduled secured selected served set shaped shipped simplified sold solved sourced staffed started streamlined strengthened studied supervised supplied supported taught tested tracked trained transformed translated treated trimmed tripled troubleshot tutored unloaded updated upgraded used volunteered welcomed won worked wrote took gave brought chose spoke caught held paid put sent swept sorted fed made won hit rose set drew welcomed greeted washed patrolled controlled watched counted captured explained looked responded replied demonstrated captained flew taught sewed grew').split(' '));
+const NOW_VERB = /^(greet|take|keep|deal|cook|follow|store|solve|record|capture|book|order|deliver|load|unload|collect|count|use|control|patrol|watch|respond|wash|iron|restock|look|repair|wear|move|build|fix|set|post|reply|track|meet|explain|demonstrate|captain|balance|pack|fill|make|organise|raise|enter|call|cut|drive|ship|speak|sort|achieve|act|administer|advise|analy[sz]e|answer|arrange|assist|audit|build|care|check|clean|coach|collaborate|communicate|conduct|coordinate|create|deliver|design|develop|direct|drive|edit|ensure|evaluate|generate|guide|handle|help|identify|implement|improve|increase|install|lead|liaise|maintain|manage|mentor|monitor|negotiate|operate|organi[sz]e|oversee|pack|pick|plan|prepare|present|process|produce|provide|recruit|reduce|repair|report|research|resolve|review|run|schedule|sell|serve|solve|supervise|support|teach|test|train|translate|troubleshoot|update|welcome|work|write)s?$/;
+const WEAK = /^(responsible for|duties included?|worked on|tasked with|in charge of|was |i )/i;
 export function bulletNote(b) {
   const first = (b.match(/^[A-Za-z-]+/) || [''])[0].toLowerCase();
   const weak = b.match(WEAK);
-  if (weak) return `Starts with "${weak[0].trim()}". Lead with what you did, such as "Managed" or "Built".`;
-  if (!VERBS.has(first) && !/ed$/.test(first) && !NOW_VERB.test(first)) return 'Start with an action word, such as "Managed", "Served" or "Built".';
+  if (weak) return `Starts with "${weak[0].trim()}". Start with what you did instead, like "Managed" or "Built".`;
+  if (!VERBS.has(first) && !/ed$/.test(first) && !NOW_VERB.test(first)) return 'Try starting with a doing word, like "Served", "Helped" or "Built".';
   if (b.split(/\s+/).length > 35) return 'Over 35 words. Split it into two points.';
   if (b.split(/\s+/).length < 5) return 'Very short. Add what the result was.';
   return '';
@@ -164,28 +164,28 @@ const DATE = /^((jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.? 
 export function formatChecks(cv, pages, unsupported = []) {
   const { me, job, work, edu, skills, opts } = cv, out = [];
   const check = (ok, good, fix, step) => out.push({ ok: !!ok, text: ok ? good : fix, step });
-  check(me.name.trim(), 'Your name is at the top', 'Add your full name', 'details');
-  check(/^\S+@\S+\.\S{2,}$/.test(me.email.trim()), 'Email address looks right', 'Add a working email address', 'details');
-  check((me.phone.match(/\d/g) || []).length >= 7, 'Phone number is there', 'Add a phone number', 'details');
-  check(me.location.trim(), 'Location is there', 'Add your town or city. Some systems filter by distance', 'details');
-  if (job.title.trim()) check(has([me.headline, me.summary, ...work.map(w => w.title)].join('\n'), job.title), `"${job.title.trim()}" appears in your CV`,
-    `The job title "${job.title.trim()}" isn't in your CV. If it fits, use it as your headline`, 'details');
+  check(me.name.trim(), 'Your name is at the top', 'Add your full name', 'you');
+  check(/^\S+@\S+\.\S{2,}$/.test(me.email.trim()), 'Your email looks right', 'Add an email address that works', 'you');
+  check((me.phone.match(/\d/g) || []).length >= 7, 'Your phone number is there', 'Add your phone number', 'you');
+  check(me.location.trim(), 'Your town is there', 'Add your town or city', 'you');
+  const title = job.title.trim();
+  if (title) check(has([me.headline || title, me.summary, ...work.map(w => w.title)].join('\n'), title), `"${title}" is on your CV`, `Mention "${title}" on your CV`, 'job');
+  else check(false, '', 'Say which job you want', 'job');
   const sw = me.summary.trim().split(/\s+/).filter(Boolean).length;
-  check(sw >= 25 && sw <= 90, `Summary is a good length (${sw} words)`, sw ? `Summary is ${sw} words. Aim for 25 to 90` : 'Add a short summary of 25 to 90 words', 'details');
-  check(skills.length >= 6, `${skills.length} skills listed`, `${skills.length ? `Only ${skills.length} skill${skills.length > 1 ? 's' : ''}` : 'No skills'} listed. Aim for 6 to 15`, 'details');
+  check(sw >= 20 && sw <= 90, 'Your summary is a good length', !sw ? 'Add a short summary. We can write it for you' : sw < 20 ? 'Your summary is very short. Add a sentence' : 'Your summary is long. Keep it under 90 words', 'about');
+  check(skills.length >= 6, `You have ${skills.length} skills`, skills.length ? `Add ${6 - skills.length} more skill${skills.length < 5 ? 's' : ''}` : 'Add at least 6 skills', 'skills');
   const jobs = work.filter(w => w.title || w.org), all = jobs.flatMap(w => bulletsOf(w.bullets));
   if (jobs.length) {
-    check(jobs.every(w => w.title.trim() && w.org.trim()), 'Every job has a title and an employer', 'A job is missing its title or employer', 'details');
+    check(jobs.every(w => w.title.trim() && w.org.trim()), 'Every job has a title and a workplace', 'One of your jobs is missing its title or workplace', 'work');
     const dates = jobs.flatMap(w => [w.start, w.now ? '2024' : w.end]);
-    check(dates.every(d => DATE.test(d.trim())), 'Dates are in a format systems can read', 'Write every date like "Mar 2022"', 'details');
-    check(all.length >= jobs.length * 2, 'Jobs have enough detail', 'Give each job at least two bullet points', 'details');
+    check(dates.every(d => DATE.test(d.trim())), 'Your job dates are filled in', 'Fill in the start and end dates of your jobs', 'work');
+    check(jobs.every(w => bulletsOf(w.bullets).length >= 2), 'Each job says what you did', 'Add at least two things you did in each job', 'work');
     const n = all.filter(b => bulletNote(b)).length;
-    if (all.length) check(!n, 'Bullet points start strongly', `${n} bullet point${n > 1 ? 's' : ''} could be stronger. See the notes in Tailor`, 'tailor');
-    const nums = all.filter(b => /\d/.test(b)).length;
-    if (all.length) check(nums >= Math.ceil(all.length / 4), `${nums} of your bullet points use numbers`, 'Add real numbers where you can: how many, how often, how much', 'details');
-  } else check(cv.projects.some(p => p.name) || edu.some(e => e.course), 'Projects or education fill in for work history', 'Add a job, a project or your education', 'details');
-  if (unsupported.length) check(false, '', `These characters can't be printed and will be left out: ${unsupported.slice(0, 12).join(' ')}`, 'details');
-  if (pages) check(pages <= opts.pages, `Fits on ${pages} page${pages > 1 ? 's' : ''}`, `It runs to ${pages} pages. Shorten your oldest jobs to reach ${opts.pages}`, 'details');
+    if (all.length) check(!n, 'Your job points are worded well', `${n} of your job points could be worded better`, 'work');
+    if (all.length) check(all.some(b => /\d/.test(b)), 'You used real numbers', 'Add a real number if you can, like how many customers you served a day', 'work');
+  } else check(cv.projects.some(p => p.name) || edu.some(e => e.course), 'You have experience or education listed', 'Add a job, an activity or your schooling', 'work');
+  if (unsupported.length) check(false, '', `These characters can't be printed and will be left out: ${unsupported.slice(0, 12).join(' ')}`, '');
+  if (pages) check(pages <= opts.pages, `It fits on ${pages} page${pages > 1 ? 's' : ''}`, `It's ${pages} pages long. Shorten your oldest jobs`, 'work');
   return out;
 }
 

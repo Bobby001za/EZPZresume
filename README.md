@@ -1,11 +1,14 @@
 # EZPZresume
 
-A free resume (CV) builder that runs entirely in the browser. Paste a job ad, fill in your details, see what the ad asks for that your CV doesn't show, and download a 1 to 2 page PDF.
+**[Open EZPZresume](https://bobby001za.github.io/EZPZresume/)**
 
-![The EZPZresume front page](preview.jpg)
+A free resume (CV) builder that runs in your browser. Answer one easy question at a time, tap the suggestions that are true for you, and download a 1 to 2 page PDF.
+
+[![The EZPZresume front page, with a glowing glass CV](preview.jpg)](https://bobby001za.github.io/EZPZresume/)
 
 ## What it does
 
+- Suggests duties and skills for common jobs, and helps people who haven't had a job yet
 - Reads a job ad and lists its requirements and keywords
 - Compares them with your CV, using the ad's own wording
 - Checks contact details, dates, headings, length and bullet points
@@ -28,7 +31,10 @@ You need [Node.js](https://nodejs.org) 20 or newer. There is nothing to install 
 | File | What it's for |
 | --- | --- |
 | `index.html`, `css/style.css` | The page and its look |
-| `js/app.js` | The builder screens |
+| `js/app.js` | The question screens |
+| `js/bg.js` | The liquid background that turns into a CV as you fill it in |
+| `js/ideas.js` | Suggested duties, skills and courses. Add your own here |
+| `js/summary.js` | Writes the short summary from your answers |
 | `js/ats.js` | Job ad reader, comparison and checks |
 | `js/skills.js` | The list of known skills. Add your own, one per line |
 | `js/doc.js` | PDF layout |
