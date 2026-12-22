@@ -8,6 +8,8 @@ A free resume (CV) builder that runs in your browser. Answer one easy question a
 
 [![The EZPZresume front page, with a glowing glass CV](preview.jpg)](https://bobby001za.github.io/EZPZresume/)
 
+**[Watch the 1-minute video](https://bobby001za.github.io/EZPZresume/#watch)** to see how it works.
+
 ## What it does
 
 - Suggests duties and skills for common jobs, and helps people who haven't had a job yet

@@ -184,6 +184,7 @@ function show(name) {
   if (step && step !== name) flushAdds();
   const before = STEPS.findIndex(s => s[0] === step), i = STEPS.findIndex(s => s[0] === name);
   step = i < 0 ? '' : name; $('#home').hidden = !!step; $('#app').hidden = !step; document.body.classList.toggle('at-home', !step); document.body.classList.toggle('at-finish', step === 'finish');
+  if (step) film.pause();
   if (!step) { $('#start').textContent = anything() && !cv.example ? 'Carry on with my CV' : 'Make my CV'; blob.set(true, 0); return; }
   closeAll(); tidyLists();
   if (step === 'work' && cv.worked === 'yes' && !cv.work.length) { cv.work.push(newWork()); ui.open.work = 0; }
@@ -193,6 +194,11 @@ function show(name) {
   scrollTo({ top: 0, behavior: 'instant' }); if (before >= 0) $('#panel h2').focus({ preventScroll: true });
   if (!pages) preview();
 }
+const film = $('#film'), parts = [...document.querySelectorAll('#watch [data-t]')];
+film.addEventListener('play', () => { $('#play').hidden = true; });
+film.addEventListener('ended', () => { film.controls = false; $('#play').lastChild.textContent = 'Watch again'; $('#play').hidden = false; });
+film.addEventListener('error', () => { film.controls = false; $('#play').hidden = false; toast('The video didn\'t load. Check your internet and try again.'); });
+film.addEventListener('timeupdate', () => { const now = parts.filter(b => +b.dataset.t <= film.currentTime + 0.1).pop(); for (const b of parts) if (b === now) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
 const route = () => { const h = location.hash.slice(1); $('#sheet').open && $('#sheet').close(); if (STEPS.some(s => s[0] === h)) { if (h !== step) show(h); } else { const was = step; show(''); if (h) document.getElementById(h)?.scrollIntoView(); else if (was) scrollTo({ top: 0, behavior: 'instant' }); } };
 const go = name => { if (location.hash.slice(1) === name) show(name); else location.hash = name; };
 
@@ -255,6 +261,8 @@ const acts = {
     vt.ready.then(() => root.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${far}px at ${x}px ${y}px)`] }, { duration: 600, easing: 'cubic-bezier(.45,0,.2,1)', pseudoElement: '::view-transition-new(root)' })).catch(() => {});
     vt.finished.then(end, end);
   },
+  // Plays the video, from a chosen part if one was tapped
+  watch(d) { film.controls = true; if (d.t) film.currentTime = +d.t; else if (film.ended) film.currentTime = 0; film.parentNode.scrollIntoView({ block: 'start' }); film.play().catch(() => { $('#play').hidden = false; }); },
   sample() { if (anything() && !cv.example && !confirm('This replaces what you typed with a made-up example. Continue?')) return; cv = { ...sample(), example: true }; bot.sug = {}; ui.words = []; changed(); go('finish'); },
   wipe() { if (!confirm('Delete your CV from this browser? You can\'t undo this.')) return; cv = blank(); bot.sug = {}; ui.words = []; changed(); try { localStorage.removeItem(KEY); } catch { /* nothing saved */ } if (step) go('you'); else show(''); toast('Your details are cleared'); },
   own() { const same = JSON.stringify(cv) === JSON.stringify({ ...sample(), example: true }); if (!same && !confirm('Clear the example and start your own CV?')) return; cv = blank(); bot.sug = {}; ui.words = []; changed(); go('you'); },
