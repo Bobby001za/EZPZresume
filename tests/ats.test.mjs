@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { jobText, has, requirements, analyseAd, compare, formatChecks, invented, bulletNote, bulletsOf } from '../js/ats.js';
+import { sample, blank } from '../js/sample.js';
+
+test('word matching respects boundaries, plurals and symbols', () => {
+  assert(has('Built REST APIs', 'REST API')); assert(!has('JavaScript', 'Java')); assert(has('C++ and C#', 'C++')); assert(has('uses C#.', 'C#'));
+  assert(has('fast paced', 'fast-paced')); assert(!has('digital', 'Git')); assert(has('Node.js, React', 'Node.js'));
+});
+test('finds requirements, marks nice-to-haves, skips benefits', () => {
+  const r = requirements(sample().job.ad), t = r.map(x => x.text).join('\n');
+  assert.match(t, /complaint handling/); assert.match(t, /working under pressure/); assert.doesNotMatch(t, /holiday|discount/);
+  assert(r.find(x => /Zendesk/.test(x.text)).nice); assert(!r.find(x => /Excel/.test(x.text)).nice);
+});
+test('reads an ad written as paragraphs', () => {
+  const r = requirements('We are a small team in York. You must have a driving licence. Experience with Python and SQL is essential. We offer a pension. Lunch is free.');
+  assert.deepEqual(r.map(x => x.text), ['You must have a driving licence', 'Experience with Python and SQL is essential']);
+});
+test('keywords: known skills, unknown tools, no company name, no verb "excel"', () => {
+  const k = analyseAd(sample().job).keywords.map(x => x.name);
+  for (const w of ['Zendesk', 'GDPR', 'CRM', 'complaint handling']) assert(k.includes(w), w + ' in ' + k);
+  assert(!k.some(x => /Northgate/.test(x)));
+  assert(!analyseAd({ ...sample().job, ad: 'You must excel in a team' }).keywords.some(x => x.name === 'Excel'));
+});
+test('hidden and extra keywords are honoured', () => {
+  const k = analyseAd({ ...sample().job, hidden: ['GDPR'], extra: ['Dog grooming'] }).keywords.map(x => x.name);
+  assert(!k.includes('GDPR')); assert(k.includes('Dog grooming'));
+});
+test('comparison moves when a skill is added', () => {
+  const cv = sample(), a = compare(cv); cv.skills.push('Zendesk'); const b = compare(cv);
+  assert.equal(b.matched, a.matched + 1); assert.equal(b.total, a.total);
+  assert.equal(b.reqs.find(r => /Zendesk/.test(r.text)).state, 'shown');
+});
+test('years of experience always need the person to check', () => assert(compare(sample()).reqs.find(r => /1 year/.test(r.text)).verify));
+test('invented facts are caught', () => {
+  assert.deepEqual(invented('Cut complaints by 30%', 'Handled complaints'), ['30']);
+  assert(invented('Used Salesforce to help customers', 'Helped customers').includes('Salesforce'));
+  assert.deepEqual(invented('Served 80 customers daily', 'Serve around 80 customers a day'), []);
+  assert.deepEqual(invented('Led complaint handling at the desk', 'Responsible for complaints at the desk'), []);
+  assert(invented('Doubled output', 'Raised output').length);
+});
+test('bullet notes and cleaning', () => {
+  assert.match(bulletNote('Responsible for complaints and returns'), /Starts with/);
+  assert.equal(bulletNote('Trained 4 new starters on the till'), ''); assert.equal(bulletNote('Took orders and payments during lunch'), ''); assert.equal(bulletNote('Serve around 80 customers a day'), '');
+  assert.deepEqual(bulletsOf('• One\n - Two\n\n* Three'), ['One', 'Two', 'Three']);
+});
+test('blank CV does not crash', () => { compare(blank()); assert(formatChecks(blank(), 1).some(c => !c.ok)); });
+test('perks are not read as skills, and a salary line does not hide the rest', () => {
+  assert.doesNotMatch(jobText(sample().job.ad), /staff discount/); assert.match(jobText(sample().job.ad), /live chat/);
+  const k = analyseAd({ ...sample().job, ad: 'Full time, salary negotiable\nYou must have experience with Python.\nBenefits:\n- Free Excel training' }).keywords.map(x => x.name);
+  assert.deepEqual(k, ['Python']);
+});

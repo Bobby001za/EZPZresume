@@ -1,0 +1,6 @@
+{
+  "name": "ezpzresume",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test tests/", "start": "node tests/serve.mjs" }
+}
